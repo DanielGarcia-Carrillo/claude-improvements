@@ -30,6 +30,9 @@ concurrency:
 env:
   # The repository's mise.toml, then the scaffolded project's.
   MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+  # 2026.11.15 selects different Linux assets for the locked typos/lefthook tools.
+  # Keep the scaffold gate on the previous mise until the locks can be updated together.
+  SCAFFOLD_MISE_VERSION: "2026.11.14"
 
 jobs:
   web:
@@ -46,6 +49,7 @@ jobs:
       # installs them: the cache is saved after the job, keyed on both files.
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
+          version: ${{ env.SCAFFOLD_MISE_VERSION }}
           cache_key: "{{default}}-${{ hashFiles('baselines/web/template/mise.toml') }}"
           cache_save_post: true
       - name: Scaffold the template into the workspace
@@ -87,6 +91,7 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
+          version: ${{ env.SCAFFOLD_MISE_VERSION }}
           cache_key: "{{default}}-${{ hashFiles('baselines/rust/template/mise.toml') }}"
           cache_save_post: true
       - name: Scaffold the template into the workspace
@@ -121,6 +126,7 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
+          version: ${{ env.SCAFFOLD_MISE_VERSION }}
           cache_key: "{{default}}-${{ hashFiles('baselines/python/template/mise.toml') }}"
           cache_save_post: true
       - name: Scaffold the template into the workspace
