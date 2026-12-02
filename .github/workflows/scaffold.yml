@@ -30,6 +30,9 @@ concurrency:
 env:
   # The repository's mise.toml, then the scaffolded project's.
   MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+  # 2026.11.15 selects different Linux assets for the locked typos/lefthook tools.
+  # Keep the scaffold gate on the previous mise until the locks can be updated together.
+  SCAFFOLD_MISE_VERSION: "2026.11.14"
 
 jobs:
   web:
@@ -44,8 +47,9 @@ jobs:
           persist-credentials: false
       # Node for the scaffolder now, and the template's tools once the project
       # installs them: the cache is saved after the job, keyed on both files.
-      - uses: jdx/mise-action@fc42bcc7ddbf51124c30f95a877a0c5168a3bfde # v5.2.1
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
+          version: ${{ env.SCAFFOLD_MISE_VERSION }}
           cache_key: "{{default}}-${{ hashFiles('baselines/web/template/mise.toml') }}"
           cache_save_post: true
       - name: Scaffold the template into the workspace
@@ -59,7 +63,7 @@ jobs:
           mv "$GITHUB_WORKSPACE"/* "$repo"/
           "$node" "$script" web --phase scaffold --target "$GITHUB_WORKSPACE"
       # pnpm from the project's packageManager, with its store cached.
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           cache: true
       - name: Install from the pinned lockfile
@@ -85,8 +89,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@fc42bcc7ddbf51124c30f95a877a0c5168a3bfde # v5.2.1
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
+          version: ${{ env.SCAFFOLD_MISE_VERSION }}
           cache_key: "{{default}}-${{ hashFiles('baselines/rust/template/mise.toml') }}"
           cache_save_post: true
       - name: Scaffold the template into the workspace
@@ -103,7 +108,7 @@ jobs:
       - run: rustup toolchain install
       # Dependencies and build output, keyed on Cargo.lock and the toolchain.
       # Main writes; pull requests only read.
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install from the pinned lockfile
@@ -119,8 +124,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@fc42bcc7ddbf51124c30f95a877a0c5168a3bfde # v5.2.1
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
+          version: ${{ env.SCAFFOLD_MISE_VERSION }}
           cache_key: "{{default}}-${{ hashFiles('baselines/python/template/mise.toml') }}"
           cache_save_post: true
       - name: Scaffold the template into the workspace
