@@ -36,10 +36,13 @@ jobs:
     if: ${{ !inputs.kill_switch && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 20
+    env:
+      COVERAGE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       # Template placeholders all spell "replace me"; fail until they're filled.
       - name: No template placeholders left
@@ -65,6 +68,16 @@ jobs:
       # The same gate as local: typecheck, lint, format, unit, browser and
       # story tests, build, end-to-end.
       - run: pnpm verify
+
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tooling-coverage
+          path: |
+            coverage/tooling/
+            coverage/checks/tooling-cobertura-coverage/
+          if-no-files-found: ignore
+          retention-days: 14
 
       # Only on failure, and briefly: traces record request headers and bodies.
       - if: ${{ failure() }}
