@@ -42,3 +42,22 @@ updates:
     groups:
       lockfile:
         patterns: ['*']
+
+  - package-ecosystem: github-actions
+    # The root entry looks in /.github/workflows. Embedded workflows and the
+    # template's composite action each need their own manifest directory.
+    directories:
+      - /
+      - /baselines/python/template/.github/workflows
+      - /baselines/rust/template/.github/workflows
+      - /baselines/web/template/.github/workflows
+      - /actions/playwright
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 3
+    groups:
+      actions:
+        patterns: ['*']
+    open-pull-requests-limit: 1
