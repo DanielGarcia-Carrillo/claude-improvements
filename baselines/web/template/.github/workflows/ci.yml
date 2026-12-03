@@ -60,7 +60,7 @@ jobs:
       # mirror, and anything downloading in full gets longer. Referenced from
       # claude-improvements, not copied; move the pin by hand when it changes
       # (claude-improvements' actions/README.md, "Updating the pin").
-      - uses: DanielGarcia-Carrillo/claude-improvements/actions/playwright@3c6c2b2cbe69ed720275e63c3a6dc60d762ea853 # main
+      - uses: DanielGarcia-Carrillo/claude-improvements/actions/playwright@c3591458e81cd7a258ea5a5ded654d666ccf9c85 # main
 
       # The same gate as local: typecheck, lint, format, unit, browser and
       # story tests, build, end-to-end.

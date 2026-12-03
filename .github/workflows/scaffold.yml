@@ -70,7 +70,7 @@ jobs:
         run: '"$NODE" "$SCAFFOLD_VERIFY" web --phase install --target "$GITHUB_WORKSPACE"'
       # The commit the template's ci.yml pins, as a scaffolded project runs it;
       # keep the two pins equal. Browsers and system packages from main's caches.
-      - uses: DanielGarcia-Carrillo/claude-improvements/actions/playwright@3c6c2b2cbe69ed720275e63c3a6dc60d762ea853 # main
+      - uses: DanielGarcia-Carrillo/claude-improvements/actions/playwright@c3591458e81cd7a258ea5a5ded654d666ccf9c85 # main
       - name: Verify the project
         run: '"$NODE" "$SCAFFOLD_VERIFY" web --phase verify --target "$GITHUB_WORKSPACE"'
       # Only on failure, and briefly: traces record request headers and bodies.
