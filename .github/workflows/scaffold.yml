@@ -7,7 +7,7 @@ name: scaffold
 # baselines/README.md, "Scaffold check".
 #
 # Each job scaffolds into the workspace itself, where the project's own CI
-# would have it and where the template's actions expect it. Scaffold refuses
+# would have it and where the shared actions expect it. Scaffold refuses
 # a folder inside another repository, so the checkout moves out first.
 
 on:
@@ -68,8 +68,9 @@ jobs:
           cache: true
       - name: Install from the pinned lockfile
         run: '"$NODE" "$SCAFFOLD_VERIFY" web --phase install --target "$GITHUB_WORKSPACE"'
-      # The template's own action: browsers and system packages from main's caches.
-      - uses: ./.github/actions/playwright
+      # The commit the template's ci.yml pins, as a scaffolded project runs it;
+      # keep the two pins equal. Browsers and system packages from main's caches.
+      - uses: DanielGarcia-Carrillo/claude-improvements/actions/playwright@3c6c2b2cbe69ed720275e63c3a6dc60d762ea853 # main
       - name: Verify the project
         run: '"$NODE" "$SCAFFOLD_VERIFY" web --phase verify --target "$GITHUB_WORKSPACE"'
       # Only on failure, and briefly: traces record request headers and bodies.

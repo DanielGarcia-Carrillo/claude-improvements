@@ -14,6 +14,10 @@ them.
 - Push or open a PR only when Daniel asks. Never push to `main` directly.
 - Mods live under `mods/<name>/`. Before opening a PR, run
   `claude plugin validate mods/<name>` and `claude plugin test mods/<name>`.
+- `actions/` holds shared GitHub Actions that projects reference by commit
+  (`DanielGarcia-Carrillo/claude-improvements/actions/<name>@<commit>`),
+  never copy; see [actions/README.md](actions/README.md). When one changes,
+  move the web template's pin and the scaffold workflow's together.
 - `baselines/` holds starting points for new projects (principles, kickoff
   questions, agent-file skeletons, web and Rust templates); start at
   [baselines/README.md](baselines/README.md). After changing a template,

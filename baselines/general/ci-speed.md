@@ -53,7 +53,8 @@ and [Rust](../rust/template/) templates already do them.
   fresh index. Main saves both and PRs only restore. A browser download
   normally takes 20–40 s but spiked to 8–10 minutes in one repo, and
   `playwright install-deps` to 20 minutes in another, both on a slow Ubuntu
-  mirror. The web template's `.github/actions/playwright` does this and
+  mirror. The shared [`actions/playwright`](../../actions/README.md), which the
+  web template references rather than copies, does this and
   bounds the install: tightly when both caches are restored, so a stuck
   mirror fails fast, and loosely when anything downloads in full.
 - **Per-step timings in the run summary**, so a slow step shows up before

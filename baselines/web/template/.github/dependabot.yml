@@ -17,7 +17,9 @@ updates:
         update-types: [minor, patch]
 
   - package-ecosystem: github-actions
-    # The workflows, and the composite actions they use.
+    # The workflows, and any composite actions the project adds itself. The
+    # shared ones from claude-improvements have no release tags, so Dependabot
+    # can't move their pins.
     directories: ['/', '/.github/actions/*']
     schedule:
       interval: weekly

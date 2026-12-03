@@ -11,7 +11,17 @@
  */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import {
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join, resolve } from 'node:path'
 import { after, test } from 'node:test'
@@ -70,6 +80,20 @@ function leftovers(repo: string): string {
 }
 
 const read = (repo: string, path: string) => readFileSync(join(repo, path), 'utf8')
+
+/**
+ * The template references the shared Playwright action instead of copying it,
+ * so a project's composite actions are its own. These checks need one to
+ * read: this copies the shared action into the project where a project's
+ * own action would live.
+ */
+function withSharedAction(repo: string): string {
+  const dir = join(repo, '.github/actions/playwright')
+  mkdirSync(dir, { recursive: true })
+  copyFileSync(resolve(BASELINES, '../actions/playwright/action.yml'), join(dir, 'action.yml'))
+  return repo
+}
+
 const realGit = run('sh', ['-c', 'command -v git'], scratch).stdout.trim()
 
 /** A copy of the baselines to alter, without build output. */
@@ -313,7 +337,6 @@ for (const stack of ['web', 'rust', 'python'] as const) {
     // actionlint reads only workflows, so composite actions go through a
     // generated one. Its expressions must not trip ShellCheck, and each step
     // keeps its own shell.
-    const composites = stack === 'web' ? 1 : 0
     const actionPath = '.github/actions/shell-test/action.yml'
     const action = `name: fixture
 description: A composite action fixture.
@@ -346,7 +369,7 @@ runs:
     writeFileSync(join(repo, actionPath), action)
     const actionClean = check()
     assert.equal(actionClean.status, 0, actionClean.stdout + actionClean.stderr)
-    assert.match(actionClean.stdout, new RegExp(`, ${composites + 1} composite actions\\.`))
+    assert.match(actionClean.stdout, /, 1 composite actions\./)
     assert.match(check(actionPath).stdout, /, 1 composite actions\./)
 
     const broken = (from: string, to: string) => {
@@ -642,7 +665,7 @@ test('workflow checks fail when ShellCheck is missing instead of silently omitti
 })
 
 test('composite action checks fail when actionlint is missing', () => {
-  const repo = scaffold('web', 'action-missing-actionlint')
+  const repo = withSharedAction(scaffold('web', 'action-missing-actionlint'))
   const bin = join(scratch, 'action-tools-bin')
   mkdirSync(bin)
   symlinkSync(realGit, join(bin, 'git'))
@@ -660,7 +683,7 @@ test('composite action checks fail when actionlint is missing', () => {
 })
 
 test('composite action checks fail when yq is missing', () => {
-  const repo = scaffold('web', 'action-missing-yq')
+  const repo = withSharedAction(scaffold('web', 'action-missing-yq'))
   const bin = join(scratch, 'action-yq-bin')
   mkdirSync(bin)
   symlinkSync(realGit, join(bin, 'git'))

@@ -5,6 +5,9 @@ extend-exclude = [".git", "node_modules", "target", "dist", ".venv", "uv.lock", 
 
 [default]
 locale = "en-us"
+# Short commit hashes, such as the baseline commit docs/adr/0001-stack.md
+# names: typos splits `ba832d0` at the digits and flags `ba`.
+extend-ignore-re = ["\\b[0-9a-f]{7,40}\\b"]
 
 [default.extend-words]
 # Accessibility library, deliberate unknown-option fixture, non-ASCII test word.

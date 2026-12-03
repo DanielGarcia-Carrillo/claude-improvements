@@ -24,7 +24,9 @@ strict, local, fast checks whose failures say how to fix them.
 1. Ask the [kickoff questions](general/kickoff.md), in one batch, with a
    recommended answer for each.
 2. Copy `general/files/` and the stack's `template/` into the new repo, and
-   follow the stack README's "Using it" steps.
+   follow the stack README's "Using it" steps. Don't copy the shared GitHub
+   Actions in [`actions/`](../actions/README.md): the template's workflows
+   reference them by commit, so fixes there reach every project through one pin.
 3. Build `CLAUDE.md` from [the skeleton](general/CLAUDE.template.md) plus the
    stack's `CLAUDE.stack.md`, then `ln -s CLAUDE.md AGENTS.md` so other
    agents read the same file.
