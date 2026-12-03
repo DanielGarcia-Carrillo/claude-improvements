@@ -62,6 +62,21 @@ def comparison_base(root: Path, explicit: str | None) -> str | None:
     return None
 
 
+def resolve_source(filename: str, sources: list[Path], project: Path, root: Path) -> str:
+    """Honor declared Cobertura sources before trying an already-relative filename."""
+    declared = {
+        path.resolve() for source in sources if (path := project / source / filename).is_file()
+    }
+    if len(declared) > 1:
+        msg = f"Coverage source matches multiple declared sources: {filename}"
+        raise ValueError(msg)
+    source_file = next(iter(declared), (project / filename).resolve())
+    if not source_file.is_file() or not source_file.is_relative_to(root):
+        msg = f"Coverage source is missing or outside the checkout: {filename}"
+        raise ValueError(msg)
+    return source_file.relative_to(root).as_posix()
+
+
 def normalize_report(
     report: Path, project: Path, root: Path
 ) -> tuple[ET.ElementTree[ET.Element[str]], int, int]:
@@ -77,19 +92,7 @@ def normalize_report(
         if not filename:
             msg = "Coverage report contains a class without a filename."
             raise ValueError(msg)
-        declared = {
-            path.resolve()
-            for source in sources
-            if (path := project / source / filename).is_file()
-        }
-        if len(declared) > 1:
-            msg = f"Coverage source matches multiple declared sources: {filename}"
-            raise ValueError(msg)
-        source_file = next(iter(declared), (project / filename).resolve())
-        if not source_file.is_file() or not source_file.is_relative_to(root):
-            msg = f"Coverage source is missing or outside the checkout: {filename}"
-            raise ValueError(msg)
-        name = source_file.relative_to(root).as_posix()
+        name = resolve_source(filename, sources, project, root)
         item.set("filename", name)
         lines = files.setdefault(name, {})
         line_group = item.find("lines")
@@ -110,7 +113,9 @@ def normalize_report(
     if total == 0:
         msg = "Coverage report contains no executable lines."
         raise ValueError(msg)
-    covered = sum(int(line.attrib["hits"]) > 0 for lines in files.values() for line in lines.values())
+    covered = sum(
+        int(line.attrib["hits"]) > 0 for lines in files.values() for line in lines.values()
+    )
     sources_node = tree.find("sources")
     if sources_node is not None:
         tree.getroot().remove(sources_node)
