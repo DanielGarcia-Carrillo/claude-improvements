@@ -57,8 +57,10 @@ jobs:
 
       # The browsers and their system packages, both from main's cache, with
       # the install bounded: a PR whose caches are warm fails fast on a slow
-      # mirror, and anything downloading in full gets longer.
-      - uses: ./.github/actions/playwright
+      # mirror, and anything downloading in full gets longer. Referenced from
+      # claude-improvements, not copied; move the pin by hand when it changes
+      # (claude-improvements' actions/README.md, "Updating the pin").
+      - uses: DanielGarcia-Carrillo/claude-improvements/actions/playwright@3c6c2b2cbe69ed720275e63c3a6dc60d762ea853 # main
 
       # The same gate as local: typecheck, lint, format, unit, browser and
       # story tests, build, end-to-end.
