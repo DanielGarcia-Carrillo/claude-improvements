@@ -102,6 +102,21 @@ assembles reports outside the measured processes.
 Set `COVERAGE_BASE` to compare against a specific parent. CI takes the PR
 target SHA or the preceding commit on main.
 
+## Application coverage
+
+`pnpm test:coverage` combines application unit, story, browser and worker
+coverage while running the same Node tooling gate. It runs Vitest once.
+The browser instrumentation uses a separate build, and the ordinary
+Playwright suite still verifies the production artifact.
+
+Browser reports remap route registration and lazy chunks to their original
+authored sources. The build records zero-hit counters for compiled modules,
+including lazy chunks Playwright never visits. For browser-only files the
+denominator is the authored coordinates represented in the instrumented
+build. Vitest supplies the counters for files outside that build and merges
+with the browser's original-coordinate counters when both runtimes execute
+the same file.
+
 ## Choosing the shape
 
 | Requirement | Shape |
