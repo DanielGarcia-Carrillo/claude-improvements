@@ -12,6 +12,10 @@
 # before. The browsers are the builds the lockfile's Playwright pins, saved per
 # Playwright version.
 #
+# Projects reference this action from here rather than copying it (see
+# actions/README.md): the caches it reads and writes are the calling
+# repository's, so one copy serves every project.
+#
 # Only a push to main saves either cache. Pull requests restore main's entries
 # and never write their own, so there are no per-PR copies to prune: a
 # superseded entry stops being read and GitHub evicts it after a week unused.
