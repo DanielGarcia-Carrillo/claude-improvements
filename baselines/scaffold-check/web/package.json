@@ -21,11 +21,12 @@
     "storybook": "storybook dev -p 6006 --ci",
     "build-storybook": "storybook build",
     "screenshots": "SCREENSHOT_DIR=screenshots vitest run --project storybook && SCREENSHOT_DIR=screenshots playwright test screens",
-    "verify": "pnpm spellcheck && pnpm shell:check && pnpm typecheck && pnpm lint && pnpm format:check && pnpm test && pnpm e2e",
+    "verify": "pnpm spellcheck && pnpm shell:check && pnpm typecheck && pnpm lint && pnpm format:check && pnpm test:tooling-coverage && pnpm e2e",
     "verify:changed": "node scripts/verify-changed.ts",
     "spellcheck": "mise exec -- typos",
     "shell:check": "mise exec -- bash scripts/check-shell.sh",
-    "shell:fix": "mise exec -- bash scripts/check-shell.sh --fix"
+    "shell:fix": "mise exec -- bash scripts/check-shell.sh --fix",
+    "test:tooling-coverage": "node scripts/coverage.mjs"
   },
   "dependencies": {
     "@stylexjs/stylex": "0.19.1",
@@ -55,6 +56,7 @@
     "babel-plugin-react-compiler": "^1.0.0",
     "browserslist": "^4.29.4",
     "browserslist-to-esbuild": "^2.1.1",
+    "c8": "^12.0.0",
     "colorjs.io": "^0.7.1",
     "lightningcss": "^1.33.0",
     "oxfmt": "^0.74.0",
