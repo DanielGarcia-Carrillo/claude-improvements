@@ -166,6 +166,47 @@ class CoverageGateTests(unittest.TestCase):
         result = self.gate(cwd=project)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_declared_source_wins_over_same_named_project_file(self):
+        (self.root / "src").mkdir()
+        source = self.root / "src/module.py"
+        initial = "".join(f"line{number} = 1\n" for number in range(10))
+        source.write_text(initial)
+        (self.root / "module.py").write_text(initial)
+        base = self.commit()
+        source.write_text(initial.replace("line9 = 1", "line9 = 2"))
+        self.report([1] * 9 + [0], "module.py")
+        report = self.root / "report.xml"
+        report.write_text(report.read_text().replace(f"<source>{self.root}</source>", "<source>src</source>"))
+        result = self.gate(base=base)
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("src/module.py", result.stdout)
+
+    def test_multiple_declared_source_matches_fail(self):
+        for directory in ("one", "two"):
+            (self.root / directory).mkdir()
+            (self.root / directory / "module.py").write_text("line = 1\n")
+        self.report([1], "module.py")
+        report = self.root / "report.xml"
+        report.write_text(
+            report.read_text().replace(f"<source>{self.root}</source>", "<source>one</source><source>two</source>")
+        )
+        result = self.gate()
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("matches multiple declared sources", result.stderr)
+
+    def test_duplicate_hits_are_merged_for_changed_lines(self):
+        base = self.commit()
+        self.source.write_text("first = 2\n")
+        self.report([1])
+        report = self.root / "report.xml"
+        report.write_text(report.read_text().replace(
+            "</classes>",
+            '<class filename="source.py"><lines><line number="1" hits="0"/></lines></class></classes>',
+        ))
+        result = self.gate(base=base)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("source.py (100%)", result.stdout)
+
     def test_unrounded_overall_floor(self):
         self.commit()
         self.source.write_text("".join(f"line{n} = 1\n" for n in range(101)))

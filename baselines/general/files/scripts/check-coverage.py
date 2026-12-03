@@ -71,34 +71,46 @@ def normalize_report(
         msg = "Expected a Cobertura XML coverage report."
         raise ValueError(msg)
     sources = [Path(node.text) for node in tree.findall("./sources/source") if node.text]
-    files: dict[str, dict[int, bool]] = {}
+    files: dict[str, dict[int, ET.Element[str]]] = {}
     for item in tree.findall(".//class"):
         filename = item.get("filename")
         if not filename:
             msg = "Coverage report contains a class without a filename."
             raise ValueError(msg)
-        candidates = [
-            project / filename,
-            *(project / source / filename for source in sources),
-        ]
-        source_file = next((path.resolve() for path in candidates if path.is_file()), None)
-        if source_file is None or not source_file.is_relative_to(root):
+        declared = {
+            path.resolve()
+            for source in sources
+            if (path := project / source / filename).is_file()
+        }
+        if len(declared) > 1:
+            msg = f"Coverage source matches multiple declared sources: {filename}"
+            raise ValueError(msg)
+        source_file = next(iter(declared), (project / filename).resolve())
+        if not source_file.is_file() or not source_file.is_relative_to(root):
             msg = f"Coverage source is missing or outside the checkout: {filename}"
             raise ValueError(msg)
         name = source_file.relative_to(root).as_posix()
         item.set("filename", name)
         lines = files.setdefault(name, {})
-        for line in item.findall("./lines/line"):
+        line_group = item.find("lines")
+        if line_group is None:
+            continue
+        for line in line_group.findall("line"):
             number, hits = int(line.attrib["number"]), int(line.attrib["hits"])
             if number < 1 or hits < 0:
                 msg = f"Invalid coverage counts for {name}."
                 raise ValueError(msg)
-            lines[number] = lines.get(number, False) or hits > 0
+            if number in lines:
+                previous = lines[number]
+                previous.set("hits", str(max(int(previous.attrib["hits"]), hits)))
+                line_group.remove(line)
+            else:
+                lines[number] = line
     total = sum(len(lines) for lines in files.values())
     if total == 0:
         msg = "Coverage report contains no executable lines."
         raise ValueError(msg)
-    covered = sum(sum(lines.values()) for lines in files.values())
+    covered = sum(int(line.attrib["hits"]) > 0 for lines in files.values() for line in lines.values())
     sources_node = tree.find("sources")
     if sources_node is not None:
         tree.getroot().remove(sources_node)
