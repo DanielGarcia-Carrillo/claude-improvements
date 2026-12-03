@@ -79,6 +79,17 @@ pytest-compatible runner written in Rust (alpha, 0.0.1a13), and
 [Pyrefly](https://pyrefly.org/) 1.0, Meta's stable type checker, if ty
 stalls before its own 1.0.
 
+## Coverage
+
+`just verify` and CI enforce 80% overall line coverage and 90% on changed
+executable lines using `coverage-policy.toml`. The report covers all of
+`src/`, including unimported modules and CLI subprocesses. Branch details
+are available in the HTML report at `coverage/python-html/`.
+
+Run `just coverage` for the complete gate and `just test` for a narrow test
+run. Set `COVERAGE_BASE` to compare against a specific parent. CI uses the
+PR target SHA or the preceding commit on main.
+
 ## Add when needed
 
 | Need | Add |
@@ -90,7 +101,6 @@ stalls before its own 1.0.
 | A richer CLI (prompts, colors, completion) | Cyclopts, at a startup cost |
 | Startup time | `python -X importtime`, then 3.15's `lazy import` for the heavy modules it shows |
 | Slow tests | pytest-xdist (`-n auto`) once the suite takes more than about 30 seconds |
-| Coverage | coverage.py; on 3.12 and later `COVERAGE_CORE=sysmon` traces through `sys.monitoring` at a fraction of the cost |
 | Stubs for an untyped dependency | `.pyi` files in `typings/`, added to ty's `environment.extra-paths` |
 | License checks | `pip-licenses --allow-only` in CI |
 | Django, or anything that needs a mypy plugin | mypy `--strict` in place of ty |
