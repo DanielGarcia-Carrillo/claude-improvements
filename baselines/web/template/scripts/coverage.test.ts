@@ -39,3 +39,84 @@ test('tooling coverage counts executed child scripts and unloaded JavaScript fil
     rmSync(cwd, { recursive: true, force: true })
   }
 })
+
+const location = (line: number, column: number, end: number | null) => ({
+  start: { line, column },
+  end: { line, column: end },
+})
+
+test('application coverage remaps a browser snapshot before adding hits to the same TSX source', () => {
+  const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'application-coverage-')))
+  try {
+    const file = join(cwd, 'attribution.tsx')
+    const unit = {
+      path: file,
+      statementMap: {
+        0: location(2, 2, null),
+        1: location(8, 2, null),
+        2: location(12, 2, null),
+      },
+      s: { 0: 1, 1: 0, 2: 0 },
+      fnMap: {},
+      branchMap: {},
+      f: {},
+      b: {},
+    }
+    // Coordinates and mappings recorded by Vite's Istanbul instrumentation
+    // for the same TSX source. Its browser-only hit is still on generated line 6.
+    const splitFile = file + '?tsr-split=component'
+    const browser = {
+      ...unit,
+      path: splitFile,
+      statementMap: {
+        0: location(3, 1, 64),
+        1: location(6, 1, 67),
+        2: location(9, 1, 64),
+      },
+      s: { 0: 0, 1: 1, 2: 0 },
+      inputSourceMap: {
+        version: 3,
+        names: [],
+        sources: [splitFile],
+        mappings:
+          ';AAAA,OAAO,SAAS,WAAW;CACzB,OAAO,qBAAC,QAAD,YAAM,YAAe;AAC9B;AAIA,OAAO,SAAS,cAAc;CAC5B,OAAO,qBAAC,QAAD,YAAM,eAAkB;AACjC;AAEA,OAAO,SAAS,cAAc;CAC5B,OAAO,qBAAC,QAAD,YAAM,YAAe;AAC9B',
+      },
+    }
+    const browserFile = join(cwd, 'browser-only.tsx')
+    const unseenFile = join(cwd, 'unseen.tsx')
+    const unseen = { ...unit, statementMap: { 0: location(7, 0, 8) }, s: { 0: 0 } }
+    const unitReport = {
+      [file]: unit,
+      [browserFile]: { ...unseen, path: browserFile },
+      [unseenFile]: { ...unseen, path: unseenFile },
+    }
+    const browserReport = {
+      [splitFile]: browser,
+      [browserFile]: {
+        ...unseen,
+        path: browserFile,
+        statementMap: { 0: location(4, 2, 9), 1: location(5, 2, 9) },
+        s: { 0: 1, 1: 0 },
+      },
+    }
+    writeFileSync(join(cwd, 'unit.json'), JSON.stringify(unitReport))
+    writeFileSync(join(cwd, 'browser.json'), JSON.stringify(browserReport))
+    const moduleUrl = new URL('./merge-application-coverage.mjs', import.meta.url).href
+    const output = execFileSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '--eval',
+        `import { mergeApplicationCoverage } from ${JSON.stringify(moduleUrl)};
+         const coverage = await mergeApplicationCoverage('unit.json', ['browser.json']);
+         const files = ${JSON.stringify([file, browserFile, unseenFile])};
+         console.log(JSON.stringify(files.map((file) => coverage.fileCoverageFor(file).getLineCoverage())));`,
+      ],
+      { cwd, encoding: 'utf8' },
+    )
+    const lines: unknown = JSON.parse(output)
+    expect(lines).toEqual([{ 2: 1, 8: 1, 12: 0 }, { 4: 1, 5: 0 }, { 7: 0 }])
+  } finally {
+    rmSync(cwd, { recursive: true, force: true })
+  }
+})

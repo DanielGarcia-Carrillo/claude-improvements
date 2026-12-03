@@ -1,3 +1,5 @@
+import type { Page } from '@playwright/test'
+
 import { paths } from '../../src/constants.ts'
 import { UPDATE_POLICY_URL } from '../../src/lib/update-policy.ts'
 import { expect, test } from './fixtures.ts'
@@ -14,7 +16,24 @@ test('pages are served with the production headers', async ({ page }) => {
   expect(response?.headers()['content-security-policy']).toContain("default-src 'self'")
 })
 
+async function aboutComponentHits(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const report = (globalThis as { __coverage__?: Record<string, { s: Record<string, number> }> })['__coverage__']
+    const about = Object.entries(report ?? {}).find(([file]) => file.endsWith('/about.tsx?tsr-split=component'))
+    return Math.max(0, ...Object.values(about?.[1].s ?? {}))
+  })
+}
+
 test('main navigation reaches every screen', async ({ home, page }) => {
+  const measure = process.env['COVERAGE_BUILD'] === '1'
+  const aboutChunks = new Set<string>()
+  if (measure) {
+    page.on('response', (response) => {
+      if (response.ok() && /\/about-[^/]+\.js$/.test(new URL(response.url()).pathname)) {
+        aboutChunks.add(response.url())
+      }
+    })
+  }
   await home.goto()
   await expect(home.nav).toMatchAriaSnapshot(`
     - navigation "Main":
@@ -24,9 +43,14 @@ test('main navigation reaches every screen', async ({ home, page }) => {
         - listitem:
           - link "About"
   `)
+  if (measure) expect(await aboutComponentHits(page)).toBe(0)
   await home.navigateTo('About')
   await expect(page).toHaveURL(paths.about)
   await expect(home.heading).toHaveText('About')
+  if (measure) {
+    expect(aboutChunks.size).toBeGreaterThan(0)
+    await expect.poll(() => aboutComponentHits(page)).toBeGreaterThan(0)
+  }
 })
 
 test('opens offline once the service worker is installed', async ({ home, page, context, browserName }) => {
