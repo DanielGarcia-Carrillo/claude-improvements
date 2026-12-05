@@ -28,16 +28,19 @@ every handoff and never hand off red.
 - **Issues** live in <Linear team "X", project "Y" | GitHub Issues>. File
   bugs and follow-ups there, never as bare TODOs: a TODO names its issue,
   for example `TODO(ABC-12): …` (`ABC-12` stands for any issue key).
-- **Branches**: one issue per branch, `<track>/<issue key>-<slug>`, for
+- **Branches**: one branch per PR, `<track>/<issue key>-<slug>`, for
   example `web/abc-12-offline-banner`. Stack dependent branches with
   Graphite (`gt create`, `gt restack`).
 - **Commits**: imperative subject ending in the issue key, for example
   `Add offline banner (ABC-12)`. A refactor and a behavior change are
   separate commits. Install the template's Lefthook hooks in every clone;
   staged-file checks supplement the full verify gate.
-- **PRs**: one branch each, title carries the key, body has the `Linear:`
-  (or `Closes #n`) line, how it was verified and, for a visible change, a
-  representative screenshot ([template](.github/pull_request_template.md)).
+- **PRs**: one independently reviewable outcome, which can cover several
+  issues. Put the primary issue key in the title. Link each covered issue in
+  the body using a `Linear:` line or GitHub issue references such as
+  `Closes #n`. Describe what landed for each issue and how it was verified.
+  For a visible change, include a representative screenshot
+  ([template](.github/pull_request_template.md)).
   Open as draft. <Who may push, mark ready and merge.>
 - **Screenshots**: on the repo's orphan `screenshots` branch under
   `pr-<number>/`, committed from a separate worktree, never on the PR's
