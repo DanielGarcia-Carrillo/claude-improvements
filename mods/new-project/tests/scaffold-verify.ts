@@ -189,7 +189,13 @@ function check(stack: Stack, options: { target: string; phase: Phase; isRefresh:
       runSteps(stack, steps.install, target, env)
       if (isRefresh) writePins(stack, target)
     }
-    if (phase === 'all' || phase === 'verify') runSteps(stack, steps.verify, target, env)
+    if (phase === 'all' || phase === 'verify') {
+      runSteps(stack, steps.verify, target, env)
+      if (stack === 'rust') {
+        const probe = join(import.meta.dirname, 'rust-manifests.sh')
+        runSteps(stack, [['mise', 'exec', '--', 'bash', probe, join(scratch, 'fixtures')]], target, env)
+      }
+    }
   } finally {
     rmSync(scratch, { recursive: true, force: true })
   }
