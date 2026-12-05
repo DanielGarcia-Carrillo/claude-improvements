@@ -6,6 +6,10 @@ Split work when it needs independent ownership, review, rollout, release or roll
 
 Link each covered issue and describe its contribution. Follow the repository’s required checks, capture validation and review against the exact PR head, and retain its approval and publication rules.
 
+## Recording an independent review
+
+Before relying on an independent review, verify that the reviewer posted evidence on the PR for the exact head. The reviewer owns the GitHub review or comment and records the full commit SHA, scope, concrete checks or source evidence, and findings with their severity and disposition. If there were zero findings, say so explicitly and describe what was examined. Distinguish reviewer-run checks from the implementer’s results. In private repositories, a session-based reviewer includes their own session ID. Omit internal session IDs from public PRs. For a review service such as CodeRabbit, link its completed, head-specific review. Link the reviewer’s PR record when citing the verdict for readiness or merge.
+
 ## Moving a draft PR to ready for review
 
 For PRs you manage, the agent responsible for readiness (the orchestrator in a coordinated project) may mark an open draft **ready for review** without asking Daniel again when **either** of these conditions holds:
