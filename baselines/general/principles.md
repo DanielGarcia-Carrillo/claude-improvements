@@ -73,18 +73,17 @@ code) or removes a choice nobody should be making by hand.
 - **Make invalid states unrepresentable.** Discriminated unions and enums
   over booleans plus optionals; parse at the boundary (schema in TypeScript,
   newtypes and `FromStr` in Rust), trust the types inside.
-- **Refactor before behavior changes.** When a change is awkward, first land
+- **Refactor before behavior changes.** When a change is awkward, first make
   a pure refactor that keeps every test green, then the behavior change on
-  top. Two commits at least, ideally two PRs. Reviewers can then read the
-  behavior change on its own. The refactor keeps the existing tests and
-  their assertions (only imports may move): their passing unchanged is what
-  shows nothing broke. Rewriting or deleting tests, even the fragile ones
-  that prompted the refactor, belongs to the follow-up, which says why they
-  had to go.
-- **Small PRs.** One issue per branch, one branch per PR, stacked when they
-  depend on each other. Aim for a diff a reviewer reads in one sitting
-  (a few hundred lines of non-generated change). Split by layer or by
-  refactor/behaviour rather than shipping a big one.
+  top. Use separate commits so reviewers can read the behavior change on its
+  own. Use separate PRs when the refactor needs independent review or rollout.
+  Keep the existing tests and assertions in the refactor, moving only imports
+  as needed. Their passing shows the refactor preserved behavior. Rewrite
+  or delete tests in the behavior change and explain why.
+- **Reviewable PRs.** Use one branch per PR and give each PR an outcome that
+  can be reviewed on its own. Keep related work together when it can ship
+  and roll back together. See the [shared PR workflow](../pr-workflow.md)
+  for when to split work and how to handle readiness and merging.
 - **Tests check behavior, not structure.** Assert what a user or caller can
   observe (output, rendered text, a returned value, an error code) through
   the public interface. Don't assert which internal function ran, and don't
