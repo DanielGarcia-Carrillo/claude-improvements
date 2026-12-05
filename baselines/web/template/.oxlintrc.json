@@ -11,7 +11,7 @@
     "suspicious": "error"
   },
   "env": { "browser": true, "es2024": true },
-  "ignorePatterns": ["dist", "storybook-static", "src/routeTree.gen.ts"],
+  "ignorePatterns": ["dist", "storybook-static", "**/routeTree.gen.ts"],
   "rules": {
     "typescript/no-floating-promises": "error",
     "typescript/no-misused-promises": "error",
