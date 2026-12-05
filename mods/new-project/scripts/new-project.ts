@@ -191,7 +191,8 @@ function readTree(dir: string): SourceFile[] {
 }
 
 function baselineState(dir: string): Baseline {
-  const sha = run(['git', 'rev-parse', '--short', 'HEAD'], dir)
+  // Preserve the exact provenance and let typos recognize the full Git hash.
+  const sha = run(['git', 'rev-parse', '--verify', 'HEAD'], dir)
   if (sha.status !== 0) return { isDirty: false }
   const status = run(['git', 'status', '--porcelain', '--', '.'], dir)
   return { sha: sha.stdout.trim(), isDirty: status.stdout.trim() !== '' }
