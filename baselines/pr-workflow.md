@@ -24,4 +24,6 @@ In Daniel’s repositories, an agent whose role permits merging may merge an ope
 3. Verify that the current build and every required check passed for the exact head. Verify the current base, integration commit or merge-queue result when required. Pending, failed, stale, missing or bypassed evidence leaves the merge on hold.
 4. Immediately before the merge, repeat the PR state, approval, base, head and check verification. Bind the merge to the exact verified head and use the repository’s protected merge or queue mechanism. If the head or relevant base moves, repeat verification.
 
+Merge stacked PRs one at a time, starting with the lowest unmerged PR (the one closest to the target branch). If it is blocked, hold its descendants. After each merge, confirm the parent landed on the target branch, refresh the next PR’s base and head, and restack or retarget it if needed. Verify the resulting diff, approval and required checks for that PR before merging it.
+
 Never self-approve, bypass review or CI, expand App permissions, change branch protection, enable auto-merge or use Daniel’s credentials.
