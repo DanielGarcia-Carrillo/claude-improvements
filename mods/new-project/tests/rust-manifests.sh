@@ -54,6 +54,26 @@ for section in dependencies dev-dependencies build-dependencies dev_dependencies
   grep -Fxq util check.log
 done
 
+# The inline form must reject the direct alias and accept the inherited form.
+{
+  cat member.toml
+  printf '[dependencies]\nutil = { package = "helper", path = "../../support crate" }\n'
+} >crates/app/Cargo.toml
+cargo generate-lockfile --offline
+if just deps-inherited >check.log 2>&1; then
+  echo "Accepted direct inline dependency util" >&2
+  exit 1
+fi
+grep -Fq '/crates/app/Cargo.toml: inherit these dependencies' check.log
+grep -Fxq util check.log
+{
+  cat member.toml
+  printf '[dependencies]\nutil = { workspace = true, features = ["fast"] }\n'
+} >crates/app/Cargo.toml
+cargo generate-lockfile --offline
+just lints-inherited deps-inherited
+echo "Inline alias util rejected and accepted after workspace inheritance"
+
 # Cargo adds the local helper even though it does not match the members glob.
 sed '/^\[lints\]/,$d' 'support crate/Cargo.toml' >helper.toml
 mv helper.toml 'support crate/Cargo.toml'
