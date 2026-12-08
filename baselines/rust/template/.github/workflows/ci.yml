@@ -51,7 +51,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # The tools at mise.toml's versions, so CI and every checkout run the
       # same ones.
-      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
       - run: just spellcheck
       - run: just shell-check
       - run: cargo fmt --all --check
@@ -93,7 +93,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
       # --timings writes target/cargo-timings/cargo-timing.html: compile time
       # per crate, for the crates this run rebuilt.
       - run: cargo nextest run --workspace --all-features --locked --profile ci --timings
@@ -131,7 +131,7 @@ jobs:
           persist-credentials: false
       # cargo-deny reads the crate graph through cargo, which needs the toolchain.
       - run: rustup toolchain install
-      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
       - run: cargo deny --locked check advisories
 
   # The one required status check.

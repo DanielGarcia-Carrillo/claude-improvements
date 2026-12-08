@@ -47,7 +47,7 @@ jobs:
           persist-credentials: false
       # Node for the scaffolder now, and the template's tools once the project
       # installs them: the cache is saved after the job, keyed on both files.
-      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           version: ${{ env.SCAFFOLD_MISE_VERSION }}
           cache_key: "{{default}}-${{ hashFiles('baselines/web/template/mise.toml') }}"
@@ -90,7 +90,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           version: ${{ env.SCAFFOLD_MISE_VERSION }}
           cache_key: "{{default}}-${{ hashFiles('baselines/rust/template/mise.toml') }}"
@@ -125,7 +125,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           version: ${{ env.SCAFFOLD_MISE_VERSION }}
           cache_key: "{{default}}-${{ hashFiles('baselines/python/template/mise.toml') }}"
