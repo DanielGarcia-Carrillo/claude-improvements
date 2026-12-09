@@ -51,14 +51,14 @@ const crlf = (text: string) => text.replaceAll('\n', '\r\n')
 const answersFor = (stack: Stack) => answersForStack(stack, BASELINES)
 
 /** Generates a named scratch project from the real baseline without installing dependencies. */
-function scaffold(stack: Stack, name: string = stack): string {
+function scaffold(stack: Stack, name: string = stack, env = process.env): string {
   const answers = join(scratch, `${name}.json`)
   writeFileSync(answers, JSON.stringify(answersFor(stack)))
   const target = join(scratch, name)
-  const result = run(
-    'node',
+  const result = spawnSync(
+    process.execPath,
     [SCRIPT, 'scaffold', '--answers', answers, '--target', target, '--baselines', BASELINES],
-    scratch,
+    { cwd: scratch, encoding: 'utf8', env },
   )
   assert.equal(result.status, 0, result.stderr)
   // Fixtures must not inherit global ignores such as .claude/.
@@ -131,6 +131,41 @@ test('the web template scaffolds with no placeholder left', () => {
   assert.match(read(repo, 'CLAUDE.md'), /\n\n<!-- BEGIN:storybook-skills -->\n[\s\S]*\n## Storybook\n[\s\S]*<!-- END:storybook-skills -->\n$/)
   assert.ok(existsSync(join(repo, '.claude/skills/write-stories/SKILL.md')))
   assert.ok(existsSync(join(repo, '.agents/skills/write-stories/SKILL.md')))
+})
+
+test('spelling ignores the full Git revision in a generated ADR and checks neighboring prose', () => {
+  const revision = '3baed961c2990efa3a140a2ebffa46382175af36'
+  const bin = join(scratch, 'provenance-tools')
+  mkdirSync(bin)
+  writeFileSync(
+    join(bin, 'git'),
+    [
+      '#!/bin/sh',
+      'case "$*" in',
+      '  "rev-parse --verify HEAD") printf "%s\\n" "$PROVENANCE"; exit 0 ;;',
+      '  "rev-parse --short HEAD") printf "%.7s\\n" "$PROVENANCE"; exit 0 ;;',
+      'esac',
+      'exec "$REAL_GIT" "$@"',
+      '',
+    ].join('\n'),
+    { mode: 0o755 },
+  )
+  const repo = scaffold('web', 'spelling-provenance', {
+    ...process.env,
+    PATH: `${bin}${delimiter}${process.env['PATH'] ?? ''}`,
+    PROVENANCE: revision,
+    REAL_GIT: realGit,
+  })
+  const adr = 'docs/adr/0001-stack.md'
+  const clean = run('typos', [adr], repo)
+  assert.equal(clean.status, 0, clean.stdout + clean.stderr)
+  const body = read(repo, adr)
+  assert.ok(body.includes(revision))
+  const misspelling = ['col', 'our'].join('')
+  writeFileSync(join(repo, adr), body.replace(revision + '`', revision + '` ' + misspelling))
+  const checked = run('typos', [adr], repo)
+  assert.equal(checked.status, 2, checked.stdout + checked.stderr)
+  assert.match(checked.stdout, /should be `color`/)
 })
 
 test('the Rust template scaffolds with no placeholder left', () => {
