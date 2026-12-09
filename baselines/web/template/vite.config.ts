@@ -14,6 +14,7 @@ import { browserslistToTargets } from 'lightningcss'
 import { VitePWA } from 'vite-plugin-pwa'
 import { defineConfig } from 'vitest/config'
 
+import toolingCoverage from './.c8rc.json' with { type: 'json' }
 import { colorTokens } from './src/theme/palette.ts'
 
 // Unit tests read no zone from the machine. Set here, in the main process:
@@ -150,6 +151,13 @@ export default defineConfig(({ mode }) => ({
   css: { transformer: 'lightningcss', lightningcss: { targets: browserslistToTargets(browsers) } },
 
   test: {
+    coverage: {
+      provider: 'v8',
+      include: toolingCoverage.include,
+      exclude: toolingCoverage.exclude,
+      reportsDirectory: 'coverage/unit',
+      reporter: ['json'],
+    },
     // StyleX's plugin holds Vite's server open after a run until
     // facebook/stylex#1846 is released; without this Vitest hangs on exit.
     teardownTimeout: 1000,

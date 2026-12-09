@@ -93,11 +93,11 @@ for an ADR, not a default), TanStack Pacer (beta; a debounce plus
 
 `pnpm test:tooling-coverage` checks JavaScript and TypeScript under `scripts/`
 and `.claude/hooks/` against the shared overall and changed-line floors.
-Vitest and the native Node processes it starts contribute hits. Eligible
-files the suite never loads still count. The report launcher
-`scripts/coverage.mjs` runs outside that measured process tree and assembles
-its report, so the scope excludes that file along with tests, their scratch
-helper, and declarations.
+Vitest’s V8 provider records imports in its workers, and c8 records native
+Node subprocesses. The gate merges those reports before checking authored
+lines. Eligible files the suite never loads still count. The scope excludes
+tests, declarations, and the report launcher `scripts/coverage.mjs`, which
+assembles reports outside the measured processes.
 
 Set `COVERAGE_BASE` to compare against a specific parent. CI takes the PR
 target SHA or the preceding commit on main.
