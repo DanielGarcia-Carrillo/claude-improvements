@@ -177,6 +177,10 @@ test("approvals, quoted footers and upstream maintainers in the reply rule", asy
   const c = classifyPr(approved, ctx());
   assert.equal(c.review.awaitingAgent, null);
   assert.equal(c.bucket, "waiting");
+  // An agent's approving review answers your question like any other reply.
+  const q = { login: "owner-human", body: "Why?", at: "2026-12-03T12:00:00Z" };
+  const agentApproval = { login: "agent-bot", state: "APPROVED", body: "", commit: HEAD, at: "2026-12-03T13:00:00Z" };
+  assert.equal(classifyPr(pr({ ...base, comments: [...base.comments, q], reviews: [agentApproval] }), ctx()).review.awaitingAgent, null);
   // Quoting an agent's footer doesn't make your question an agent's.
   assert.ok(!isAgentText("> Done.\n> 🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nWhy?"));
   // On an upstream PR a maintainer's reply ends the wait; CI bots don't.

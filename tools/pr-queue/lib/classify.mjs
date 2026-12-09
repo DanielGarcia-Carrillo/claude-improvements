@@ -62,7 +62,7 @@ const NOT_A_REPLY = new Set(["github-actions", "sonarqubecloud", "codecov", "ver
 
 // Your latest comment or review on the PR when nothing an agent did came after it (no agent
 // comment or review, no new head commit). Returns its time, or null when the ball isn't with agents.
-// Approvals ask nothing. On someone else's repository (an upstream PR) any other person's
+// Your approvals ask nothing. On someone else's repository (an upstream PR) any other person's
 // comment answers, since maintainers reply there rather than agents.
 export function awaitingAgent(pr, ctx) {
   const me = norm(ctx.login);
@@ -71,8 +71,10 @@ export function awaitingAgent(pr, ctx) {
   const bots = new Set([...NOT_A_REPLY, ...(ctx.reviewBots || []).map(norm)]);
   let mine = null, agent = pr.headCommittedAt || null;
   for (const c of [...(pr.comments || []), ...(pr.reviews || [])]) {
-    if (!c.at || c.state === "APPROVED") continue;
+    if (!c.at) continue;
     const login = norm(c.login);
+    // Your approval asks nothing; anyone else's approval still counts as their reply.
+    if (login === me && c.state === "APPROVED") continue;
     const replies = agents.has(login) || (login === me && isAgentText(c.body)) || (upstream && login !== me && !bots.has(login));
     if (login === me && !isAgentText(c.body)) { if (!mine || c.at > mine) mine = c.at; }
     else if (replies && (!agent || c.at > agent)) agent = c.at;
