@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { STATE_DIR } from "./config.mjs";
+import { CONFIG_FILE, STATE_DIR } from "./config.mjs";
 
 export const LABEL = "local.pr-queue";
 const LAUNCHCTL = "/bin/launchctl";
@@ -75,8 +75,8 @@ function unload() {
 }
 
 // launchd doesn't pass the shell's environment, so the config and state overrides that install
-// validated go into the plist; otherwise the service would read the default files.
-const OVERRIDES = ["PR_QUEUE_CONFIG", "PR_QUEUE_STATE"];
+// validated go into the plist (as the absolute paths config.mjs resolved); otherwise the service
+// would read the default files.
 
 export function install({ port = null } = {}) {
   if (process.platform !== "darwin") throw new Error("install sets up a macOS LaunchAgent; run `serve` elsewhere");
@@ -93,7 +93,7 @@ export function install({ port = null } = {}) {
   fs.mkdirSync(path.dirname(PLIST), { recursive: true });
   // The node binary that ran install: launchd has no shell PATH or version manager.
   const log = path.join(STATE_DIR, "server.log");
-  fs.writeFileSync(PLIST, plist({ node: process.execPath, script: path.join(APP_DIR, "pr-queue.mjs"), log, port, env: Object.fromEntries(OVERRIDES.filter((k) => process.env[k]).map((k) => [k, path.resolve(process.env[k])])) }));
+  fs.writeFileSync(PLIST, plist({ node: process.execPath, script: path.join(APP_DIR, "pr-queue.mjs"), log, port, env: { ...(process.env.PR_QUEUE_CONFIG ? { PR_QUEUE_CONFIG: CONFIG_FILE } : {}), ...(process.env.PR_QUEUE_STATE ? { PR_QUEUE_STATE: STATE_DIR } : {}) } }));
   execFileSync(LAUNCHCTL, ["bootstrap", domain(), PLIST]);
   return { appDir: APP_DIR, plist: PLIST, log, node: process.execPath };
 }

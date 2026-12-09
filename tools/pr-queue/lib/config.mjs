@@ -6,8 +6,9 @@ import os from "node:os";
 import path from "node:path";
 
 const HOME = os.homedir();
-export const CONFIG_FILE = process.env.PR_QUEUE_CONFIG || path.join(HOME, ".config/pr-queue/config.json");
-export const STATE_DIR = process.env.PR_QUEUE_STATE || path.join(HOME, ".local/state/pr-queue");
+// Overrides are made absolute here, so the server, its log and the LaunchAgent all agree.
+export const CONFIG_FILE = path.resolve(process.env.PR_QUEUE_CONFIG || path.join(HOME, ".config/pr-queue/config.json"));
+export const STATE_DIR = path.resolve(process.env.PR_QUEUE_STATE || path.join(HOME, ".local/state/pr-queue"));
 
 export const DEFAULTS = {
   // GitHub login whose review queue this is. Required.

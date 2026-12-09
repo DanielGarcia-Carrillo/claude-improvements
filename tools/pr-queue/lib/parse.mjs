@@ -55,9 +55,28 @@ function dropAnchors(text) {
   return out + text.slice(from);
 }
 
+// Markdown links: the label is dropped, and the URL kept only when it points at GitHub. One
+// forward pass remembers the last `[` and `]`, so a body full of `[` stays linear.
+function dropMarkdownLinks(text) {
+  let out = "";
+  let from = 0;
+  let scan = 0;
+  let open = -1;
+  let close = -1;
+  for (const m of text.matchAll(/\]\((https?:[^)\s]{1,2048})\)/g)) {
+    for (; scan < m.index; scan++) {
+      if (text[scan] === "[") open = scan;
+      else if (text[scan] === "]") close = scan;
+    }
+    if (open < from || close > open) continue; // no `[` opens this label
+    out += `${text.slice(from, open)}${/^https:\/\/github\.com\//.test(m[1]) ? ` ${m[1]} ` : " "}`;
+    from = m.index + m[0].length;
+  }
+  return out + text.slice(from);
+}
+
 function stripLinkText(text) {
-  return dropAnchors(String(text || ""))
-    .replace(/\[([^\]\n]{0,300})\]\((https?:[^)\s]+)\)/g, (_, label, url) => (/^https:\/\/github\.com\//.test(url) ? ` ${url} ` : " "))
+  return dropMarkdownLinks(dropAnchors(String(text || "")))
     .replace(/`[^`\n]*`/g, " ");
 }
 
