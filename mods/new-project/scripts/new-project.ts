@@ -262,10 +262,15 @@ function scaffold(options: { answers: string; target: string; baselines: string 
   }
   const files = [...byPath.values()]
 
+  // A stack's CLAUDE.append.md goes on the end as written, comments and all:
+  // a section a tool owns between its own markers and rewrites on upgrade
+  // (Storybook's skills block), which the splice would strip.
+  const append = existsSync(join(baselines, `${stack}/CLAUDE.append.md`)) ? read(`${stack}/CLAUDE.append.md`).trim() : ''
+  const agentFile = composeAgentFile(read('general/CLAUDE.template.md'), read(`${stack}/CLAUDE.stack.md`), answers)
   const generated: TemplateFile[] = [
     {
       path: 'CLAUDE.md',
-      text: composeAgentFile(read('general/CLAUDE.template.md'), read(`${stack}/CLAUDE.stack.md`), answers),
+      text: append === '' ? agentFile : `${agentFile}\n${append}\n`,
     },
     {
       path: 'docs/adr/0001-stack.md',

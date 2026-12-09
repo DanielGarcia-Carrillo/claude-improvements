@@ -64,7 +64,9 @@ template's own pins.
    and packages and `replace_me` identifiers for Rust; the `replace-me`
    project and `replace_me` package for Python), and writes:
    - `CLAUDE.md`: `general/CLAUDE.template.md` with the stack's
-     `CLAUDE.stack.md` spliced in and every placeholder filled. `AGENTS.md`
+     `CLAUDE.stack.md` spliced in and every placeholder filled, then the
+     stack's `CLAUDE.append.md`, if it has one, as written (web: Storybook's
+     marked skills section, which `storybook upgrade` rewrites). `AGENTS.md`
      links to it.
    - `docs/adr/0001-stack.md`: the kickoff answers, and every default from the
      stack README's table, kept or changed.

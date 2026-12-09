@@ -121,6 +121,15 @@ for an ADR, not a default), TanStack Pacer (beta; a debounce plus
   until `typescript` resolves to 7.1 or newer it falls back to
   `react-docgen` (Storybook's `typescript-7-react-docgen` automigration
   adds it). Remove it then.
+- **Storybook's agent skills** ship with the template, as `storybook upgrade`
+  installs them: `component-docs`, `write-stories`, `test-stories`,
+  `ui-review`, `storybook-setup` and `storybook-upgrade` under
+  `.claude/skills/` and `.agents/skills/`, pinned in `skills-lock.json`, with
+  the marked Storybook section at the end of `CLAUDE.md` (from
+  `CLAUDE.append.md`). Each skill runs
+  the project's own `npx storybook skills <name>`, so it follows the
+  installed version. Later upgrades rewrite the section between the
+  markers, so edit outside them.
 - **MSW 3** (2026-09) is worth adopting once there is a real request layer
   (several endpoints, loading and error states worth showing in stories):
   one set of handlers serves dev, Vitest, Playwright (`@msw/playwright`) and
