@@ -1,0 +1,21 @@
+name: Exploration
+description: A question to answer or an idea to explore. It ends in a decision or new issues.
+labels: ["type: exploration", "needs-triage"]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: Question
+      description: What we need to find out or decide.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: Why it matters now, and anything already known or tried.
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Outcome
+      description: What the answer should look like, such as a decision, a comparison or a prototype.
