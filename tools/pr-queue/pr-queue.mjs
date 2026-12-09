@@ -4,7 +4,6 @@
 //
 //   node tools/pr-queue/pr-queue.mjs            serve on http://127.0.0.1:4747
 //   node tools/pr-queue/pr-queue.mjs dump       fetch once and print a summary
-//   node tools/pr-queue/pr-queue.mjs dump --json
 //   node tools/pr-queue/pr-queue.mjs install    run it as a login service (macOS LaunchAgent)
 //   node tools/pr-queue/pr-queue.mjs uninstall
 
@@ -36,8 +35,8 @@ else if (cmd === "install") {
 }
 else if (cmd === "dump") {
   const snap = await makeRefresher(cfg).refresh();
-  if (flags.has("--json")) console.log(JSON.stringify(snap, null, 1));
-  else {
+  // A summary only: the running server keeps the full snapshot in ~/.local/state/pr-queue/queue.json.
+  {
     for (const w of snap.warnings) console.log(`! ${w}`);
     const byKey = new Map(snap.prs.map((p) => [p.key, p]));
     for (const b of BUCKETS) {
@@ -54,6 +53,6 @@ else if (cmd === "dump") {
     console.log(`\ngraph: ${snap.graph.nodes.length} nodes; edges ${JSON.stringify(kinds)}`);
   }
 } else {
-  console.error(`usage: pr-queue [serve|dump|install|uninstall] [--json] [--port=N]`);
+  console.error(`usage: pr-queue [serve|dump|install|uninstall] [--port=N]`);
   process.exit(2);
 }

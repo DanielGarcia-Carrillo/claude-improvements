@@ -52,7 +52,7 @@ const CITES_COMMIT = /`[0-9a-f]{7,40}`|\b(?:pushed|fixed|landed|rebased|restacke
 // Quoted lines (a reply quoting a bot) don't count toward that.
 const looksLikeReport = (text) => {
   const b = text.split("\n").filter((l) => !/^\s*>/.test(l)).join("\n");
-  return CITES_COMMIT.test(b) || (b.length > 400 && /\*\*[^*]+\*\*|^#{1,6} |^\s*[-*] |`[^`\n]+`|^```/m.test(b));
+  return CITES_COMMIT.test(b) || (b.length > 400 && /\*\*[^*]+\*\*|^#{1,6} |^[ \t]*[-*] |`[^`\n]+`|^```/m.test(b));
 };
 export const isAgentText = (body) => AGENT_TEXT.test(body || "") || looksLikeReport(body || "");
 

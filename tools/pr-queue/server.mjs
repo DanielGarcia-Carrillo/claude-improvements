@@ -94,14 +94,14 @@ export function serve(cfg) {
       if (req.method === "GET" && url.pathname === "/") return send(res, 200, "text/html; charset=utf-8", fs.readFileSync(PAGE));
       if (req.method === "GET" && url.pathname === "/api/queue") {
         lastPoll = Date.now();
-        if (!snapshot && !refresher.refreshing) refresh();
+        if (!snapshot && !refresher.refreshing) void refresh(); // refresh() catches and records its own errors
         return sendJson(res, 200, { snapshot, refreshing: refresher.refreshing, refreshStartedAt, lastError, lastSuccessAt });
       }
       if (req.method === "POST") {
         // A custom header makes cross-site form posts impossible (they can't set it).
         if (req.headers["x-pr-queue"] !== "1") return send(res, 403, "text/plain", "missing header");
         if (url.pathname === "/api/refresh") {
-          refresh();
+          void refresh();
           return sendJson(res, 202, { refreshing: true });
         }
         if (url.pathname === "/api/snooze") {
@@ -124,10 +124,10 @@ export function serve(cfg) {
 
   server.listen(cfg.port, "127.0.0.1", () => {
     console.log(`pr-queue on http://127.0.0.1:${cfg.port}`);
-    refresh();
+    void refresh();
   });
   setInterval(() => {
-    if (Date.now() - lastPoll < cfg.activeMinutes * 60_000) refresh();
+    if (Date.now() - lastPoll < cfg.activeMinutes * 60_000) void refresh();
   }, cfg.refreshMinutes * 60_000).unref();
   if (cfg.idleExitMinutes > 0)
     setInterval(() => {

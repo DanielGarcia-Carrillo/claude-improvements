@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { STATE_DIR } from "./config.mjs";
 
 export const LABEL = "local.pr-queue";
+const LAUNCHCTL = "/bin/launchctl";
 const HOME = os.homedir();
 const APP_DIR = path.join(HOME, ".local/share/pr-queue/app");
 const PLIST = path.join(HOME, "Library/LaunchAgents", `${LABEL}.plist`);
@@ -53,7 +54,7 @@ ${args}
 const domain = () => `gui/${process.getuid()}`;
 function unload() {
   try {
-    execFileSync("launchctl", ["bootout", `${domain()}/${LABEL}`], { stdio: "ignore" });
+    execFileSync(LAUNCHCTL, ["bootout", `${domain()}/${LABEL}`], { stdio: "ignore" });
   } catch {
     /* not loaded */
   }
@@ -75,7 +76,7 @@ export function install() {
   // The node binary that ran install: launchd has no shell PATH or version manager.
   const log = path.join(STATE_DIR, "server.log");
   fs.writeFileSync(PLIST, plist({ node: process.execPath, script: path.join(APP_DIR, "pr-queue.mjs"), log }));
-  execFileSync("launchctl", ["bootstrap", domain(), PLIST]);
+  execFileSync(LAUNCHCTL, ["bootstrap", domain(), PLIST]);
   return { appDir: APP_DIR, plist: PLIST, log, node: process.execPath };
 }
 

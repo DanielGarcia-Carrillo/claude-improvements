@@ -7,7 +7,7 @@ const ENDPOINT = "https://api.linear.app/graphql";
 
 export function readKeychain(service) {
   return new Promise((resolve) => {
-    execFile("security", ["find-generic-password", "-s", service, "-w"], { timeout: 10_000 }, (err, stdout) =>
+    execFile("/usr/bin/security", ["find-generic-password", "-s", service, "-w"], { timeout: 10_000 }, (err, stdout) =>
       resolve(err ? null : stdout.trim() || null),
     );
   });

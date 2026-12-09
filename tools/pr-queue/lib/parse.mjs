@@ -14,7 +14,7 @@ export function parseVerdicts(text) {
     const dot = rest.indexOf("·");
     let label = dot >= 0 ? rest.slice(dot + 1).replace(/\*+/g, "").trim() || null : null;
     // Some verdicts put a findings count after the dot instead of the verifier's name.
-    if (label && /^\d|\bfindings?\b/i.test(label)) label = null;
+    if (label && (/^\d/.test(label) || /\bfindings?\b/i.test(label))) label = null;
     out.push({ sha: m[1].toLowerCase(), verdict, label });
   }
   return out;
@@ -34,14 +34,34 @@ export function parseIssueKeys(text, teams) {
 // Links in rendered HTML (`<a href>…</a>`, as in Dependabot release notes) and the URL part of
 // Markdown links point at other projects' numbers, so their text is dropped before matching
 // bare `#n`. Full GitHub URLs in the text still count.
+// HTML anchors (`<a ...>text</a>`) are cut out with indexOf, not a lazy regex, so the scan stays
+// linear however many unclosed `<a` tags a body has.
+function dropAnchors(text) {
+  const lower = text.toLowerCase();
+  let out = "";
+  let from = 0;
+  for (let i = lower.indexOf("<a", from); i !== -1; i = lower.indexOf("<a", from)) {
+    const next = lower[i + 2];
+    if (next !== ">" && !/\s/.test(next || "")) {
+      out += text.slice(from, i + 2);
+      from = i + 2;
+      continue;
+    }
+    const close = lower.indexOf("</a>", i);
+    if (close === -1) break;
+    out += `${text.slice(from, i)} `;
+    from = close + 4;
+  }
+  return out + text.slice(from);
+}
+
 function stripLinkText(text) {
-  return String(text || "")
-    .replace(/<a\b[^>]*>[\s\S]*?<\/a>/gi, " ")
+  return dropAnchors(String(text || ""))
     .replace(/\[([^\]]*)\]\((https?:[^)\s]+)\)/g, (_, label, url) => (/^https:\/\/github\.com\//.test(url) ? ` ${url} ` : " "))
     .replace(/`[^`\n]*`/g, " ");
 }
 
-const CLOSING = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s*$/i;
+const CLOSING = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)[\s:]*$/i;
 
 // GitHub references: `#12` (same repo), `owner/repo#12` and github.com issue or pull URLs.
 // Returns [{owner, repo, number, closing}] without duplicates; refs to the PR itself are dropped.
@@ -60,10 +80,20 @@ export function parseGithubRefs(text, self) {
   for (const m of s.matchAll(/https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/(?:issues|pull)\/(\d+)/g))
     add(m[1], m[2], Number(m[3]), s.slice(0, m.index));
   const noUrls = s.replace(/https?:\/\/\S+/g, " ");
-  for (const m of noUrls.matchAll(/(?<![\w/#&])(?:([\w.-]+)\/([\w.-]+))?#(\d+)\b/g)) {
-    const owner = m[1] || self?.owner;
-    const repo = m[2] || self?.repo;
-    add(owner, repo, Number(m[3]), noUrls.slice(0, m.index));
+  // `#12` or `owner/repo#12`, not after a word character, `/`, `#` or `&` (HTML entities). The
+  // owner/repo part is read backwards from the `#` by hand, which keeps the scan linear.
+  for (const m of noUrls.matchAll(/#(\d+)\b/g)) {
+    let start = m.index;
+    while (start > 0 && /[\w./-]/.test(noUrls[start - 1])) start--;
+    const prefix = noUrls.slice(start, m.index);
+    if (start > 0 && /[#&]/.test(noUrls[start - 1])) continue;
+    let owner = self?.owner, repo = self?.repo;
+    if (prefix) {
+      const parts = prefix.split("/");
+      if (parts.length !== 2 || !parts[0] || !parts[1]) continue;
+      [owner, repo] = parts;
+    }
+    add(owner, repo, Number(m[1]), noUrls.slice(0, start));
   }
   return [...found.values()];
 }

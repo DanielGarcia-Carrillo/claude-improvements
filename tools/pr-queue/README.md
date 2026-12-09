@@ -13,7 +13,7 @@ stale verifier verdict from a current one.
 
 ```bash
 node tools/pr-queue/pr-queue.mjs            # http://127.0.0.1:4747
-node tools/pr-queue/pr-queue.mjs dump       # one fetch, printed as text (or --json)
+node tools/pr-queue/pr-queue.mjs dump       # one fetch, printed as a summary
 ```
 
 The server listens on 127.0.0.1 only. It refreshes every 5 minutes while a page is open and

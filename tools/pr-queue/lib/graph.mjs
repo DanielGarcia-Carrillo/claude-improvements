@@ -72,9 +72,10 @@ export function buildGraph({ prs, issues, sessions }) {
 
   const stacks = stackEdges(prs);
   for (const e of stacks) addEdge(`pr:${e.from}`, `pr:${e.to}`, "stack");
-  const stacked = new Set(stacks.map((e) => [e.from, e.to].sort().join("|")));
+  const pairKey = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+  const stacked = new Set(stacks.map((e) => pairKey(e.from, e.to)));
   for (const p of prs)
-    for (const ref of p.prRefs || []) if (!stacked.has([p.key, ref].sort().join("|"))) addEdge(`pr:${p.key}`, `pr:${ref}`, "refs");
+    for (const ref of p.prRefs || []) if (!stacked.has(pairKey(p.key, ref))) addEdge(`pr:${p.key}`, `pr:${ref}`, "refs");
 
   // Sessions: Claude desktop records, pr-watch subscribers (Codex threads among them) and
   // verifier labels from Verify verdicts.
