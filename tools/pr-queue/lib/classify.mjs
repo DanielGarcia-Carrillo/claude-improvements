@@ -45,8 +45,16 @@ export function rankFor(pr, ctx) {
 
 // Text an agent posted, possibly from your own account: the agent footer, a Co-Authored-By
 // trailer naming a model, or a verifier header.
-const AGENT_TEXT = /🤖 Generated with|Co-Authored-By: (?:Claude|Codex|GPT)|^(?:\*\*|#{1,6}[ \t]+)Verify[ \t]+[0-9a-f]{7,40}\b/im;
-export const isAgentText = (body) => AGENT_TEXT.test(body || "");
+const AGENT_TEXT = /🤖 Generated with|Generated (?:with|by) \[?(?:Claude|Codex)|Co-Authored-By: (?:Claude|Codex|GPT)|^(?:\*\*|#{1,6}[ \t]+)Verify[ \t]+[0-9a-f]{7,40}\b/im;
+// Older agent text from your account carries no footer. It reads like a report: it cites a
+// commit, or runs long with Markdown structure. Short or plain comments count as yours.
+const CITES_COMMIT = /`[0-9a-f]{7,40}`|\b(?:pushed|fixed|landed|rebased|restacked) (?:in|at|as|onto) `?[0-9a-f]{7,40}\b/i;
+// Quoted lines (a reply quoting a bot) don't count toward that.
+const looksLikeReport = (text) => {
+  const b = text.split("\n").filter((l) => !/^\s*>/.test(l)).join("\n");
+  return CITES_COMMIT.test(b) || (b.length > 400 && /\*\*[^*]+\*\*|^#{1,6} |^\s*[-*] |`[^`\n]+`|^```/m.test(b));
+};
+export const isAgentText = (body) => AGENT_TEXT.test(body || "") || looksLikeReport(body || "");
 
 // Your latest comment or review on the PR when nothing an agent did came after it (no agent
 // comment or review, no new head commit). Returns its time, or null when the ball isn't with agents.
@@ -130,14 +138,17 @@ export function classifyPr(pr, ctx) {
   const readyForYou = !pr.isDraft && r.reviewedAtHead && r.verdictAtHead !== "FINDINGS" && !ciFailing && !conflict;
   // Your comment is the newest thing on the PR: whatever was requested of you, agents answer first.
   const yourTurn = !r.awaitingAgent;
+  // On someone else's repository (an upstream PR) the reply you wait for is a maintainer's.
+  const upstream = norm(pr.owner) !== norm(ctx.login);
+  const agentsOwe = Boolean(r.awaitingAgent) && !upstream;
   if (r.requested && !r.approvedAtHead && yourTurn) reasons.push("your review is requested");
   if (!own && r.staleApproval && readyForYou && !r.requested && yourTurn) reasons.push("re-approve: your approval is on an older commit");
   if (own && readyForYou && yourTurn) reasons.push("needs your go (your account)");
 
   if (reasons.length) bucket = ctx.snoozes?.[pr.key] === pr.headSha ? "snoozed" : "needsYou";
-  else if (r.verdictAtHead === "FINDINGS" || ciFailing || conflict || r.changesRequested || r.awaitingAgent) {
+  else if (r.verdictAtHead === "FINDINGS" || ciFailing || conflict || r.changesRequested || agentsOwe) {
     bucket = "needsFix";
-    if (r.awaitingAgent) reasons.push("your comment has no agent reply yet");
+    if (agentsOwe) reasons.push("your comment has no agent reply yet");
     if (r.verdictAtHead === "FINDINGS") reasons.push("verifier found issues at head");
     if (r.changesRequested) reasons.push("you requested changes");
     if (ciFailing) reasons.push(`CI failing: ${pr.ci.failing.slice(0, 3).join(", ")}`);
@@ -147,12 +158,14 @@ export function classifyPr(pr, ctx) {
     reasons.push(r.staleVerdict ? "verified at an older commit only" : "no independent review at head");
   } else {
     bucket = "waiting";
-    if (r.approvedAtHead) reasons.push("you approved at head");
+    if (r.awaitingAgent) reasons.push("your comment awaits a reply");
+    else if (r.approvedAtHead) reasons.push("you approved at head");
     else if (pr.ci?.status === "pending") reasons.push("CI pending");
     else if (pr.isDraft) reasons.push("reviewed draft, not yet ready");
     else reasons.push("reviewed; your review not requested yet");
   }
 
+  if (r.awaitingAgent && bucket !== "needsFix" && bucket !== "waiting") badges.push("awaiting a reply");
   // Outside "needs fixes" the reasons don't mention CI or conflicts, so badges do.
   if (bucket !== "needsFix") {
     if (conflict) badges.push("conflict");

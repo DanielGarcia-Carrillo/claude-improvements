@@ -75,7 +75,10 @@ A PR lands in the first bucket that matches:
    with no agent reply or new commit after it moves the PR to "Needs fixes" until an agent
    answers. Agent replies are comments from the PR's bot author, from a login in
    `agentLogins`, or from your account carrying the agent footer, a model `Co-Authored-By:`
-   trailer or a verifier header.
+   trailer or a verifier header. Older agent posts from your account have no footer, so text
+   that reads like a report (it cites a commit, or runs past 400 characters with Markdown
+   structure, quoted lines aside) counts as an agent's too. On someone else's repository the
+   reply is a maintainer's, so the PR waits instead.
 
    **Snooze** hides a PR until it gets a new commit.
 2. **Needs fixes (agents):** a verifier found issues at the head, CI fails (drafts excluded),

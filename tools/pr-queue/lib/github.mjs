@@ -11,7 +11,7 @@ const PR_FIELDS = `
   labels(first: 20) { nodes { name } }
   reviewRequests(first: 20) { nodes { requestedReviewer { __typename ... on User { login } ... on Bot { login } } } }
   latestOpinionatedReviews(first: 20) { nodes { state author { login } commit { oid } } }
-  reviews(last: 30) { nodes { state body submittedAt author { login } commit { oid } } }
+  reviews(last: 30) { nodes { state body submittedAt author { login } commit { oid } comments(first: 1) { nodes { body } } } }
   comments(last: 40) { nodes { body createdAt author { login } } }
   timelineItems(last: 1, itemTypes: [READY_FOR_REVIEW_EVENT]) { nodes { ... on ReadyForReviewEvent { createdAt } } }
   commits(last: 1) { nodes { commit { oid committedDate statusCheckRollup { contexts(first: 100) { nodes { __typename
@@ -141,7 +141,8 @@ export function normalizePr(raw, { now = Date.now(), ignoreChecks = [] } = {}) {
     labels: (raw.labels?.nodes || []).map((l) => l.name),
     requested: (raw.reviewRequests?.nodes || []).map((n) => n.requestedReviewer?.login).filter(Boolean),
     opinions: (raw.latestOpinionatedReviews?.nodes || []).map((r) => ({ state: r.state, login: r.author?.login, commit: r.commit?.oid })),
-    reviews: (raw.reviews?.nodes || []).map((r) => ({ state: r.state, body: r.body || "", login: r.author?.login, commit: r.commit?.oid, at: r.submittedAt })),
+    // A review with only inline comments has an empty body; its first comment stands in for it.
+    reviews: (raw.reviews?.nodes || []).map((r) => ({ state: r.state, body: r.body || r.comments?.nodes?.[0]?.body || "", login: r.author?.login, commit: r.commit?.oid, at: r.submittedAt })),
     comments: (raw.comments?.nodes || []).map((c) => ({ body: c.body || "", login: c.author?.login, at: c.createdAt })),
     headCommittedAt: raw.commits?.nodes?.[0]?.commit?.committedDate || null,
     ci: filterCi(ciStatus(raw, now), ignoreChecks, `${owner}/${repo}`),
