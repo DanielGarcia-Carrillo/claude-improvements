@@ -1,0 +1,87 @@
+// Runs the dashboard as a macOS login service, so it doesn't depend on a checkout or a session.
+// `install` copies the app to ~/.local/share/pr-queue/app and loads a LaunchAgent that starts it
+// at login and restarts it if it stops; `uninstall` unloads it and removes the copy.
+
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { STATE_DIR } from "./config.mjs";
+
+export const LABEL = "local.pr-queue";
+const HOME = os.homedir();
+const APP_DIR = path.join(HOME, ".local/share/pr-queue/app");
+const PLIST = path.join(HOME, "Library/LaunchAgents", `${LABEL}.plist`);
+const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const PARTS = ["pr-queue.mjs", "server.mjs", "lib", "public", "README.md"];
+
+const xml = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+export function plist({ node, script, log }) {
+  const args = [node, script, "serve", "--service"].map((a) => `    <string>${xml(a)}</string>`).join("\n");
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>${LABEL}</string>
+  <key>ProgramArguments</key>
+  <array>
+${args}
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>30</integer>
+  <key>StandardOutPath</key>
+  <string>${xml(log)}</string>
+  <key>StandardErrorPath</key>
+  <string>${xml(log)}</string>
+</dict>
+</plist>
+`;
+}
+
+const domain = () => `gui/${process.getuid()}`;
+function unload() {
+  try {
+    execFileSync("launchctl", ["bootout", `${domain()}/${LABEL}`], { stdio: "ignore" });
+  } catch {
+    /* not loaded */
+  }
+}
+
+export function install() {
+  if (process.platform !== "darwin") throw new Error("install sets up a macOS LaunchAgent; run `serve` elsewhere");
+  // Copy into a fresh directory, then swap it in, so the running service never sees half a copy.
+  const next = `${APP_DIR}.new`;
+  fs.rmSync(next, { recursive: true, force: true });
+  fs.mkdirSync(next, { recursive: true });
+  for (const part of PARTS) fs.cpSync(path.join(SRC, part), path.join(next, part), { recursive: true });
+  unload();
+  fs.rmSync(APP_DIR, { recursive: true, force: true });
+  fs.renameSync(next, APP_DIR);
+
+  fs.mkdirSync(STATE_DIR, { recursive: true, mode: 0o700 });
+  fs.mkdirSync(path.dirname(PLIST), { recursive: true });
+  // The node binary that ran install: launchd has no shell PATH or version manager.
+  const log = path.join(STATE_DIR, "server.log");
+  fs.writeFileSync(PLIST, plist({ node: process.execPath, script: path.join(APP_DIR, "pr-queue.mjs"), log }));
+  execFileSync("launchctl", ["bootstrap", domain(), PLIST]);
+  return { appDir: APP_DIR, plist: PLIST, log, node: process.execPath };
+}
+
+export function uninstall() {
+  unload();
+  fs.rmSync(PLIST, { force: true });
+  fs.rmSync(APP_DIR, { recursive: true, force: true });
+  return { plist: PLIST, appDir: APP_DIR };
+}

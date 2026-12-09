@@ -1,0 +1,79 @@
+// Text parsing: issue keys, GitHub references and verifier verdicts in PR and issue text.
+// Everything here is pure, so the tests can cover it with synthetic text.
+
+// A verifier verdict is a line that starts with `**Verify <sha>: CLEAN|FINDINGS**`, or the same
+// as a Markdown heading (`# Verify <sha> … CLEAN`). An optional `· <label>` names the verifier.
+const VERIFY = /^(?:\*\*|#{1,6}[ \t]+)Verify[ \t]+([0-9a-f]{7,40})\b([^\n]*)$/gim;
+
+export function parseVerdicts(text) {
+  const out = [];
+  for (const m of String(text || "").matchAll(VERIFY)) {
+    const rest = m[2];
+    const verdict = /\bFINDINGS\b/.test(rest) ? "FINDINGS" : /\bCLEAN\b/.test(rest) ? "CLEAN" : null;
+    if (!verdict) continue;
+    const dot = rest.indexOf("·");
+    let label = dot >= 0 ? rest.slice(dot + 1).replace(/\*+/g, "").trim() || null : null;
+    // Some verdicts put a findings count after the dot instead of the verifier's name.
+    if (label && /^\d|\bfindings?\b/i.test(label)) label = null;
+    out.push({ sha: m[1].toLowerCase(), verdict, label });
+  }
+  return out;
+}
+
+// True when a (possibly abbreviated) sha names the given full head sha.
+export const shaMatches = (sha, head) => Boolean(sha && head && head.toLowerCase().startsWith(sha.toLowerCase()));
+
+// Linear-style keys (`ABC-123`) for the configured team keys only, so text such as
+// `SHA-256` or another tracker's keys never counts.
+export function parseIssueKeys(text, teams) {
+  if (!teams?.length) return [];
+  const re = new RegExp(`\\b(${teams.map(escapeRe).join("|")})-(\\d+)\\b`, "g");
+  return [...new Set([...String(text || "").matchAll(re)].map((m) => `${m[1]}-${m[2]}`))];
+}
+
+// Links in rendered HTML (`<a href>…</a>`, as in Dependabot release notes) and the URL part of
+// Markdown links point at other projects' numbers, so their text is dropped before matching
+// bare `#n`. Full GitHub URLs in the text still count.
+function stripLinkText(text) {
+  return String(text || "")
+    .replace(/<a\b[^>]*>[\s\S]*?<\/a>/gi, " ")
+    .replace(/\[([^\]]*)\]\((https?:[^)\s]+)\)/g, (_, label, url) => (/^https:\/\/github\.com\//.test(url) ? ` ${url} ` : " "))
+    .replace(/`[^`\n]*`/g, " ");
+}
+
+const CLOSING = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s*$/i;
+
+// GitHub references: `#12` (same repo), `owner/repo#12` and github.com issue or pull URLs.
+// Returns [{owner, repo, number, closing}] without duplicates; refs to the PR itself are dropped.
+export function parseGithubRefs(text, self) {
+  const s = stripLinkText(text);
+  const found = new Map();
+  const add = (owner, repo, number, before) => {
+    if (!owner || !repo || !number) return;
+    if (self && owner.toLowerCase() === self.owner.toLowerCase() && repo.toLowerCase() === self.repo.toLowerCase() && number === self.number) return;
+    const key = `${owner}/${repo}#${number}`.toLowerCase();
+    const closing = CLOSING.test(before.slice(-24));
+    const prev = found.get(key);
+    if (prev) prev.closing ||= closing;
+    else found.set(key, { owner, repo, number, closing });
+  };
+  for (const m of s.matchAll(/https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/(?:issues|pull)\/(\d+)/g))
+    add(m[1], m[2], Number(m[3]), s.slice(0, m.index));
+  const noUrls = s.replace(/https?:\/\/\S+/g, " ");
+  for (const m of noUrls.matchAll(/(?<![\w/#&])(?:([\w.-]+)\/([\w.-]+))?#(\d+)\b/g)) {
+    const owner = m[1] || self?.owner;
+    const repo = m[2] || self?.repo;
+    add(owner, repo, Number(m[3]), noUrls.slice(0, m.index));
+  }
+  return [...found.values()];
+}
+
+// `https://github.com/o/r/pull/12` -> "o/r#12" (lowercased), for matching attachment URLs.
+export function prKeyFromUrl(url) {
+  const m = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)/.exec(String(url || ""));
+  return m ? `${m[1]}/${m[2]}#${m[3]}`.toLowerCase() : null;
+}
+
+function escapeRe(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}

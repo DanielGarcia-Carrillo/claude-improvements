@@ -11,3 +11,5 @@ locale = "en-us"
 axe = "axe"
 widht = "widht"
 caf = "caf"
+# Linear's GraphQL "not in" filter comparator.
+nin = "nin"

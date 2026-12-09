@@ -10,7 +10,7 @@ uv = "0.13.6"
 
 [tasks.verify]
 description = "Run the repository quality checks"
-run = ["typos", "bash baselines/general/files/scripts/check-shell.sh", "node --test mods/new-project/tests/baselines.node.mts", "uv run --no-project --python 3.15 python -m unittest discover -s tests"]
+run = ["typos", "bash baselines/general/files/scripts/check-shell.sh", "node --test mods/new-project/tests/baselines.node.mts", "node --test tools/pr-queue/test/","uv run --no-project --python 3.15 python -m unittest discover -s tests"]
 
 # Scaffold each template through mods/new-project with its pinned lockfile
 # from baselines/scaffold-check/ and run the project's own verify. Name
