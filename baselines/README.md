@@ -44,8 +44,9 @@ repository's agent instructions.
    Actions in [`actions/`](../actions/README.md): the template's workflows
    reference them by commit, so fixes there reach every project through one pin.
 3. Build `CLAUDE.md` from [the skeleton](general/CLAUDE.template.md) plus the
-   stack's `CLAUDE.stack.md`, then `ln -s CLAUDE.md AGENTS.md` so other
-   agents read the same file.
+   stack's `CLAUDE.stack.md`, add the stack's `CLAUDE.append.md` (if any) at
+   the end as written, then `ln -s CLAUDE.md AGENTS.md` so other agents read
+   the same file.
 4. Record the answers and every kept or changed default in
    `docs/adr/0001-stack.md`.
 5. Set the repo's commit email to your GitHub noreply address

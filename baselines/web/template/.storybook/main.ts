@@ -1,10 +1,10 @@
-import type { StorybookConfig } from '@storybook/react-vite'
+import { defineMain } from '@storybook/react-vite/node'
 import type { PluginOption } from 'vite'
 
 const isPwaPlugin = (plugin: PluginOption) =>
   Boolean(plugin && typeof plugin === 'object' && 'name' in plugin && plugin.name.startsWith('vite-plugin-pwa'))
 
-const config: StorybookConfig = {
+export default defineMain({
   framework: '@storybook/react-vite',
   stories: ['../src/**/*.stories.tsx'],
   addons: ['@storybook/addon-vitest', '@storybook/addon-a11y'],
@@ -14,6 +14,4 @@ const config: StorybookConfig = {
     ...viteConfig,
     plugins: (viteConfig.plugins ?? []).flat(Infinity).filter((plugin) => !isPwaPlugin(plugin)),
   }),
-}
-
-export default config
+})

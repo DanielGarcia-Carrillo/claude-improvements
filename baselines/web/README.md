@@ -72,7 +72,7 @@ resets an existing hook path automatically.
 | Requests | Hono RPC + Zod 4 (`zod/mini` in the client) | Typed client with no codegen, native to Workers | oRPC when an OpenAPI contract is needed; `openapi-fetch` for third-party APIs |
 | Dates and numbers | `Intl` + Temporal (polyfill only where missing) | Native; one formatter module with an explicit locale and zone | Paraglide JS (or Lingui) when translation becomes real |
 | Unit tests | Vitest 5, node | Same config as the build | — |
-| Component tests | Storybook 10 stories under Vitest browser mode, axe (WCAG A/AA) as an error | One fixture source for docs, interaction tests, a11y and visual capture | Plain Vitest browser tests (`vitest-browser-react`) for a small app with no catalogue |
+| Component tests | Storybook 11 stories under Vitest browser mode, axe (WCAG A/AA) as an error | One fixture source for docs, interaction tests, a11y and visual capture | Plain Vitest browser tests (`vitest-browser-react`) for a small app with no catalogue |
 | End to end | Playwright 1.64: page objects via fixtures, shared constants, axe fixture, aria snapshots, reduced motion | Real production build, Chromium and WebKit, offline check | — |
 | Accessibility checks | axe with WCAG A/AA rules only, `color-contrast` off, one config in `tests/axe.ts` | Best-practice rules are noise in isolated stories; WCAG 2 contrast conflicts with APCA and is axe's usual flaky rule | — |
 | PR screenshots | `pnpm screenshots` captures every story and every screen in `paths` (both browsers); for a visible change, the agent puts the one or two that show it in the PR description, before and after | A reviewer sees a visual change without checking out the branch, and no CI job needs a write token. Images go on an orphan `screenshots` branch, so a private repo's stay private | A CI job that compares every capture with `main`'s and posts the differences, if picked screenshots start missing changes |
@@ -116,6 +116,20 @@ for an ADR, not a default), TanStack Pacer (beta; a debounce plus
   Lost Pixel is archived). Playwright component testing is now stable and
   could replace Storybook for tests, but not as a catalogue. Pixel diffs move
   to the in-house visual regression tool once it is ready.
+- **`react-docgen`** is only there for Storybook 11's props tables. Storybook
+  reads React props with the TypeScript API, which TypeScript 7.0 lacks, so
+  until `typescript` resolves to 7.1 or newer it falls back to
+  `react-docgen` (Storybook's `typescript-7-react-docgen` automigration
+  adds it). Remove it then.
+- **Storybook's agent skills** ship with the template, as `storybook upgrade`
+  installs them: `component-docs`, `write-stories`, `test-stories`,
+  `ui-review`, `storybook-setup` and `storybook-upgrade` under
+  `.claude/skills/` and `.agents/skills/`, pinned in `skills-lock.json`, with
+  the marked Storybook section at the end of `CLAUDE.md` (from
+  `CLAUDE.append.md`). Each skill runs
+  the project's own `npx storybook skills <name>`, so it follows the
+  installed version. Later upgrades rewrite the section between the
+  markers, so edit outside them.
 - **MSW 3** (2026-09) is worth adopting once there is a real request layer
   (several endpoints, loading and error states worth showing in stories):
   one set of handlers serves dev, Vitest, Playwright (`@msw/playwright`) and

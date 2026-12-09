@@ -1,9 +1,10 @@
 import '../src/index.css'
-import type { Preview } from '@storybook/react-vite'
+import addonA11y from '@storybook/addon-a11y'
+import { definePreview } from '@storybook/react-vite'
 
 import { axeDisabledRules, axeTags } from '../tests/axe.ts'
 
-const preview: Preview = {
+export default definePreview({
   parameters: {
     a11y: {
       // Any violation fails the story's test, in the UI and under Vitest.
@@ -15,6 +16,5 @@ const preview: Preview = {
       },
     },
   },
-}
-
-export default preview
+  addons: [addonA11y()],
+})
