@@ -1,0 +1,23 @@
+name: Improvement
+description: A change to something that already exists, such as behavior, performance, UX or documentation.
+labels: ["type: improvement", "needs-triage"]
+body:
+  - type: input
+    id: what
+    attributes:
+      label: What to improve
+      description: The mod, template, action or document.
+    validations:
+      required: true
+  - type: textarea
+    id: change
+    attributes:
+      label: Change
+      description: What it does today and what it should do instead.
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      description: How we will know it is better.
