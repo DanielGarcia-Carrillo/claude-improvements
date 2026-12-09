@@ -52,12 +52,24 @@ ${args}
 }
 
 const domain = () => `gui/${process.getuid()}`;
+const loaded = () => {
+  try {
+    execFileSync(LAUNCHCTL, ["print", `${domain()}/${LABEL}`], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+};
+// bootout returns before the service is gone, and a bootstrap that races it fails with EIO,
+// so wait (up to 10 seconds) until launchd no longer knows the label.
 function unload() {
   try {
     execFileSync(LAUNCHCTL, ["bootout", `${domain()}/${LABEL}`], { stdio: "ignore" });
   } catch {
     /* not loaded */
   }
+  const pause = new Int32Array(new SharedArrayBuffer(4));
+  for (let i = 0; i < 50 && loaded(); i++) Atomics.wait(pause, 0, 0, 200);
 }
 
 export function install() {
