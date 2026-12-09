@@ -1,0 +1,7 @@
+{
+  "all": true,
+  "src": ["scripts", ".claude/hooks"],
+  "include": ["scripts/**/*.{js,cjs,mjs,ts,cts,mts}", ".claude/hooks/**/*.{js,cjs,mjs,ts,cts,mts}"],
+  "extension": [".js", ".cjs", ".mjs", ".ts", ".cts", ".mts"],
+  "exclude": ["**/*.test.*", "**/*.spec.*", "**/*.d.{ts,cts,mts}", "scripts/coverage.mjs"]
+}

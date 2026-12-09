@@ -89,6 +89,19 @@ platform), an immutability helper (spread and `toSorted`/`with` cover it;
 for an ADR, not a default), TanStack Pacer (beta; a debounce plus
 `AbortController` is a few lines), MSW (see below), Tailwind, Vue, Angular.
 
+## Node tooling coverage
+
+`pnpm test:tooling-coverage` checks JavaScript and TypeScript under `scripts/`
+and `.claude/hooks/` against the shared overall and changed-line floors.
+Vitest’s V8 provider records imports in its workers, and c8 records native
+Node subprocesses. The gate merges those reports before checking authored
+lines. Eligible files the suite never loads still count. The scope excludes
+tests, declarations, and the report launcher `scripts/coverage.mjs`, which
+assembles reports outside the measured processes.
+
+Set `COVERAGE_BASE` to compare against a specific parent. CI takes the PR
+target SHA or the preceding commit on main.
+
 ## Choosing the shape
 
 | Requirement | Shape |
