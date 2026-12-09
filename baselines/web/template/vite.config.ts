@@ -58,6 +58,7 @@ function headersForEveryPath(file: string): Record<string, string> {
  * README's "Recover from a broken service worker").
  */
 const coverageBuild = process.env['COVERAGE_BUILD'] === '1'
+const generatedRouteTree = 'src/**/routeTree.gen.ts'
 const coveragePlugin = (): Plugin => {
   const seed: Record<string, object> = {}
   let recordSourceMap: (() => object) | undefined
@@ -65,8 +66,8 @@ const coveragePlugin = (): Plugin => {
     // Keep distinct raw keys for TanStack's lazy exports. Merge them after
     // mapping back to the corresponding authored module.
     extension: [],
-    include: ['src/**/*.{ts,tsx}', 'src/routes/**/*.{ts,tsx}[?]tsr-split=*'],
-    exclude: ['**/*.test.ts', '**/*.stories.tsx', '**/*.d.ts', 'src/routeTree.gen.ts'],
+    include: ['src/**/*.{ts,tsx}', 'src/**/*.{ts,tsx}[?]tsr-split=*'],
+    exclude: ['**/*.test.ts', '**/*.stories.tsx', '**/*.d.ts', generatedRouteTree],
     forceBuildInstrument: true,
     onCover(file, counters) {
       if (!recordSourceMap) throw new Error(`Missing Vite source map context for ${file}`)
@@ -208,7 +209,7 @@ export default defineConfig(({ mode }) => ({
         ...toolingCoverage.include,
         ...(process.env['COVERAGE_APPLICATION'] === '1' ? ['src/**/*.{ts,tsx}'] : []),
       ],
-      exclude: [...toolingCoverage.exclude, '**/*.stories.tsx', 'src/routeTree.gen.ts'],
+      exclude: [...toolingCoverage.exclude, '**/*.stories.tsx', generatedRouteTree],
       reportsDirectory: 'coverage/unit',
       reporter: ['json'],
     },
