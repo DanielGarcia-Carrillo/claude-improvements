@@ -63,7 +63,12 @@ def comparison_base(root: Path, explicit: str | None) -> str | None:
 
 
 def resolve_source(filename: str, sources: list[Path], project: Path, root: Path) -> str:
-    """Honor declared Cobertura sources before trying an already-relative filename."""
+    """Return a report filename relative to the repository root.
+
+    Declared `<source>` entries win over a project-relative filename, because
+    coverage.py writes filenames relative to its source (`pkg/x.py` for
+    `src/pkg/x.py`).
+    """
     declared = {
         path.resolve() for source in sources if (path := project / source / filename).is_file()
     }
@@ -80,7 +85,26 @@ def resolve_source(filename: str, sources: list[Path], project: Path, root: Path
 def normalize_report(
     report: Path, project: Path, root: Path
 ) -> tuple[ET.ElementTree[ET.Element[str]], int, int]:
-    """Normalize source paths and count executable lines, merging duplicates."""
+    """Rewrite filenames relative to the repository root and count each line once.
+
+    diff-cover runs from the repository root and matches report filenames
+    against `git diff` paths. It skips unmatched paths and exits 0 if no
+    changed lines have coverage information. The collectors may emit paths
+    relative to another directory:
+    with coverage.py 7.18, c8 12 and cargo-llvm-cov 0.9.1, coverage.py writes
+    filenames relative to its `<source>`, and c8 and cargo-llvm-cov write them
+    relative to the directory they ran in, which is not the repository root
+    when the project sits in a subfolder. resolve_source fixes each path and
+    fails loudly on a file it can't find, instead of letting diff-cover skip
+    it.
+
+    Lines are merged by number, keeping the highest hit count, in case a file
+    appears in more than one `<class>`. diff-cover checks every copy, so a
+    0-hit copy would mark a covered line as missing. The three tools write
+    one `<class>` per file, so this guards merged or hand-built reports.
+    cargo-llvm-cov repeats generic code's lines under `<methods>`, but both
+    this script and diff-cover read only the class's own `<lines>`.
+    """
     tree = ET.parse(report)
     if tree.getroot().tag != "coverage":
         msg = "Expected a Cobertura XML coverage report."
