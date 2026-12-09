@@ -71,7 +71,9 @@ test("Markdown link labels are dropped however long they are", () => {
   const self = { owner: "o", repo: "r", number: 9 };
   assert.deepEqual(parseGithubRefs(`[#12 ${"x".repeat(301)}](https://example.com) and #3`, self).map((r) => r.number), [3]);
   assert.deepEqual(parseGithubRefs("see [#12](https://github.com/o/r/issues/40) [a [#5](https://ex.com)", self).map((r) => r.number), [40]);
+  assert.deepEqual(parseGithubRefs(`[#12 ${"x".repeat(301)}](https://example.com/${"y".repeat(5000)}) and #3`, self).map((r) => r.number), [3]);
   const t = Date.now();
   parseGithubRefs("](http://x".repeat(30_000), self);
+  parseGithubRefs(`[a](http://${"y".repeat(100_000)}`, self);
   assert.ok(Date.now() - t < 500);
 });

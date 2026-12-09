@@ -56,21 +56,31 @@ function dropAnchors(text) {
 }
 
 // Markdown links: the label is dropped, and the URL kept only when it points at GitHub. One
-// forward pass remembers the last `[` and `]`, so a body full of `[` stays linear.
+// forward pass remembers the last `[` and `]`, and the end of the last URL scan: a URL runs to
+// the first `)` or whitespace, so a later `](` before that point would stop at the same place
+// and is skipped. Every character is visited a bounded number of times, whatever the input.
 function dropMarkdownLinks(text) {
   let out = "";
   let from = 0;
   let scan = 0;
   let open = -1;
   let close = -1;
-  for (const m of text.matchAll(/\]\((https?:[^)\s]{1,2048})\)/g)) {
-    for (; scan < m.index; scan++) {
+  let urlEnd = -1;
+  for (let i = text.indexOf("](", 0); i !== -1; i = text.indexOf("](", i + 2)) {
+    if (!/^https?:/.test(text.slice(i + 2, i + 8))) continue;
+    if (i < urlEnd) continue;
+    let j = i + 2;
+    while (j < text.length && text[j] !== ")" && !/\s/.test(text[j])) j++;
+    urlEnd = j;
+    if (text[j] !== ")") continue; // not a link: whitespace or the end came first
+    for (; scan < i; scan++) {
       if (text[scan] === "[") open = scan;
       else if (text[scan] === "]") close = scan;
     }
     if (open < from || close > open) continue; // no `[` opens this label
-    out += `${text.slice(from, open)}${/^https:\/\/github\.com\//.test(m[1]) ? ` ${m[1]} ` : " "}`;
-    from = m.index + m[0].length;
+    const url = text.slice(i + 2, j);
+    out += `${text.slice(from, open)}${/^https:\/\/github\.com\//.test(url) ? ` ${url} ` : " "}`;
+    from = j + 1;
   }
   return out + text.slice(from);
 }
