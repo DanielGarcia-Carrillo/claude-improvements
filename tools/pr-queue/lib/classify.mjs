@@ -49,24 +49,33 @@ const AGENT_TEXT = /🤖 Generated with|Generated (?:with|by) \[?(?:Claude|Codex
 // Older agent text from your account carries no footer. It reads like a report: it cites a
 // commit, or runs long with Markdown structure. Short or plain comments count as yours.
 const CITES_COMMIT = /`[0-9a-f]{7,40}`|\b(?:pushed|fixed|landed|rebased|restacked) (?:in|at|as|onto) `?[0-9a-f]{7,40}\b/i;
-// Quoted lines (a reply quoting a bot) don't count toward that.
-const looksLikeReport = (text) => {
-  const b = text.split("\n").filter((l) => !/^\s*>/.test(l)).join("\n");
-  return CITES_COMMIT.test(b) || (b.length > 400 && /\*\*[^*]+\*\*|^#{1,6} |^[ \t]*[-*] |`[^`\n]+`|^```/m.test(b));
+const looksLikeReport = (b) => CITES_COMMIT.test(b) || (b.length > 400 && /\*\*[^*]+\*\*|^#{1,6} |^[ \t]*[-*] |`[^`\n]+`|^```/m.test(b));
+// Quoted lines (a reply quoting a bot or an agent) say nothing about who wrote the reply.
+const unquoted = (text) => String(text || "").split("\n").filter((l) => !/^[ \t]*>/.test(l)).join("\n");
+export const isAgentText = (body) => {
+  const b = unquoted(body);
+  return AGENT_TEXT.test(b) || looksLikeReport(b);
 };
-export const isAgentText = (body) => AGENT_TEXT.test(body || "") || looksLikeReport(body || "");
+
+// Automated accounts whose comments never answer a question (CI, coverage, previews, issue sync).
+const NOT_A_REPLY = new Set(["github-actions", "sonarqubecloud", "codecov", "vercel", "netlify", "linear", "linear-code", "cla-assistant", "dependabot", "renovate"]);
 
 // Your latest comment or review on the PR when nothing an agent did came after it (no agent
 // comment or review, no new head commit). Returns its time, or null when the ball isn't with agents.
+// Approvals ask nothing. On someone else's repository (an upstream PR) any other person's
+// comment answers, since maintainers reply there rather than agents.
 export function awaitingAgent(pr, ctx) {
   const me = norm(ctx.login);
   const agents = new Set([...(ctx.agentLogins || []), ...(pr.authorIsBot ? [pr.author] : [])].map(norm));
+  const upstream = norm(pr.owner) !== me;
+  const bots = new Set([...NOT_A_REPLY, ...(ctx.reviewBots || []).map(norm)]);
   let mine = null, agent = pr.headCommittedAt || null;
   for (const c of [...(pr.comments || []), ...(pr.reviews || [])]) {
-    if (!c.at) continue;
+    if (!c.at || c.state === "APPROVED") continue;
     const login = norm(c.login);
+    const replies = agents.has(login) || (login === me && isAgentText(c.body)) || (upstream && login !== me && !bots.has(login));
     if (login === me && !isAgentText(c.body)) { if (!mine || c.at > mine) mine = c.at; }
-    else if (agents.has(login) || (login === me && isAgentText(c.body))) { if (!agent || c.at > agent) agent = c.at; }
+    else if (replies && (!agent || c.at > agent)) agent = c.at;
   }
   return mine && (!agent || mine > agent) ? mine : null;
 }

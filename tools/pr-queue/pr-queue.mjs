@@ -16,6 +16,13 @@ const [cmd = "serve", ...rest] = process.argv.slice(2);
 const flags = new Set(rest.filter((a) => a.startsWith("--")));
 const portArg = rest.find((a) => /^--port=\d+$/.test(a));
 
+// Cleanup needs no configuration, so it works even when the config is gone or broken.
+if (cmd === "uninstall") {
+  const r = uninstall();
+  console.log(`Removed ${r.plist} and ${r.appDir}`);
+  process.exit(0);
+}
+
 let cfg;
 try {
   // As a login service it stays up instead of exiting when idle; it only refreshes while a page is open.
@@ -27,11 +34,8 @@ try {
 
 if (cmd === "serve") serve(cfg);
 else if (cmd === "install") {
-  const r = install();
+  const r = install({ port: portArg ? cfg.port : null });
   console.log(`Installed ${r.appDir}\nLaunchAgent ${r.plist} (node ${r.node})\nLog ${r.log}\nOpen http://127.0.0.1:${cfg.port}/`);
-} else if (cmd === "uninstall") {
-  const r = uninstall();
-  console.log(`Removed ${r.plist} and ${r.appDir}`);
 }
 else if (cmd === "dump") {
   const snap = await makeRefresher(cfg).refresh();

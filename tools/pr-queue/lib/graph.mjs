@@ -4,10 +4,12 @@
 const shortId = (id) => String(id).replace(/^local_/, "").slice(0, 8);
 
 export function stackEdges(prs) {
-  const byHead = new Map(prs.map((p) => [`${p.owner}/${p.repo}:${p.headRef}`.toLowerCase(), p]));
+  // Repository names are case-insensitive; branch names are not.
+  const repoKey = (p) => `${p.owner}/${p.repo}`.toLowerCase();
+  const byHead = new Map(prs.filter((p) => !p.crossRepo).map((p) => [`${repoKey(p)}:${p.headRef}`, p]));
   const edges = [];
   for (const p of prs) {
-    const parent = byHead.get(`${p.owner}/${p.repo}:${p.baseRef}`.toLowerCase());
+    const parent = byHead.get(`${repoKey(p)}:${p.baseRef}`);
     if (parent && parent.key !== p.key) edges.push({ from: parent.key, to: p.key, kind: "stack" });
   }
   return edges;

@@ -31,7 +31,9 @@ node tools/pr-queue/pr-queue.mjs install
 and doesn't exit when idle; with no page open it doesn't refresh. It runs from the copy, so a
 checkout or worktree can go away. Run `install` again after pulling changes or upgrading
 Node, since the agent runs the Node binary that ran `install`. The log is
-`~/.local/state/pr-queue/server.log`. `uninstall` unloads the agent and deletes the copy.
+`~/.local/state/pr-queue/server.log`. `install --port=N` and the `PR_QUEUE_CONFIG` and
+`PR_QUEUE_STATE` overrides carry over to the service. `uninstall` unloads the agent and
+deletes the copy; it doesn't need a valid configuration.
 
 ## Configure
 
@@ -73,7 +75,7 @@ A PR lands in the first bucket that matches:
 
    Not while your own comment is the newest thing on the PR: a comment or review from you
    with no agent reply or new commit after it moves the PR to "Needs fixes" until an agent
-   answers. Agent replies are comments from the PR's bot author, from a login in
+   answers (approving asks nothing, so it doesn't count). Agent replies are comments from the PR's bot author, from a login in
    `agentLogins`, or from your account carrying the agent footer, a model `Co-Authored-By:`
    trailer or a verifier header. Older agent posts from your account have no footer, so text
    that reads like a report (it cites a commit, or runs past 400 characters with Markdown

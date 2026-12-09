@@ -89,7 +89,12 @@ export function serve(cfg) {
     lastRequest = Date.now();
     // Only this machine's browser, by name: blocks DNS-rebinding pages from reading the data.
     if (!allowedHosts.has(req.headers.host || "")) return send(res, 421, "text/plain", "wrong host");
-    const url = new URL(req.url, `http://${req.headers.host}`);
+    let url;
+    try {
+      url = new URL(req.url, `http://${req.headers.host}`);
+    } catch {
+      return send(res, 400, "text/plain", "bad request target");
+    }
     try {
       if (req.method === "GET" && url.pathname === "/") return send(res, 200, "text/html; charset=utf-8", fs.readFileSync(PAGE));
       if (req.method === "GET" && url.pathname === "/api/queue") {

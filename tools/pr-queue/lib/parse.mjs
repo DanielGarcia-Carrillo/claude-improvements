@@ -57,7 +57,7 @@ function dropAnchors(text) {
 
 function stripLinkText(text) {
   return dropAnchors(String(text || ""))
-    .replace(/\[([^\]]*)\]\((https?:[^)\s]+)\)/g, (_, label, url) => (/^https:\/\/github\.com\//.test(url) ? ` ${url} ` : " "))
+    .replace(/\[([^\]\n]{0,300})\]\((https?:[^)\s]+)\)/g, (_, label, url) => (/^https:\/\/github\.com\//.test(url) ? ` ${url} ` : " "))
     .replace(/`[^`\n]*`/g, " ");
 }
 

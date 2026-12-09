@@ -5,7 +5,7 @@ import fs from "node:fs";
 import { ciStatus } from "./ci.mjs";
 
 const PR_FIELDS = `
-  number title body url isDraft createdAt updatedAt mergeable headRefOid headRefName baseRefName
+  number title body url isDraft createdAt updatedAt mergeable headRefOid headRefName baseRefName isCrossRepository
   author { __typename login }
   repository { name owner { login } }
   labels(first: 20) { nodes { name } }
@@ -135,6 +135,8 @@ export function normalizePr(raw, { now = Date.now(), ignoreChecks = [] } = {}) {
     mergeable: raw.mergeable,
     headSha: raw.headRefOid,
     headRef: raw.headRefName,
+    // A fork PR's head branch lives in another repository, so it can't be a stack parent here.
+    crossRepo: Boolean(raw.isCrossRepository),
     baseRef: raw.baseRefName,
     author: (raw.author?.login || "ghost").replace(/\[bot\]$/i, ""),
     authorIsBot: raw.author?.__typename === "Bot",

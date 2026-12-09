@@ -46,7 +46,7 @@ export function readDesktopSessions(dir) {
       lastActivityAt: o.lastActivityAt || null,
       status: o.postTurnSummary?.status_category || null,
       needsAction: o.postTurnSummary?.needs_action || null,
-      prUrls: (Array.isArray(o.prs) ? o.prs : []).map((p) => p?.url).filter(Boolean),
+      prUrls: (Array.isArray(o.prs) ? o.prs : []).map((p) => p?.url).filter((u) => typeof u === "string"),
       parent: o.spawnedFrom?.sessionId || null,
       forkedFrom: o.forkedFromSessionId || null,
     });

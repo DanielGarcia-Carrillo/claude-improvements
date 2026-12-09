@@ -72,11 +72,12 @@ test("tasks: closed issues are left out; project and milestone pass through", ()
 test("session stores: readers skip malformed files and missing paths", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pr-queue-"));
   fs.mkdirSync(path.join(dir, "acct/org"), { recursive: true });
-  fs.writeFileSync(path.join(dir, "acct/org/local_a.json"), JSON.stringify({ sessionId: "local_a", title: "A", prs: [{ url: "u" }], spawnedFrom: { sessionId: "local_b" } }));
+  fs.writeFileSync(path.join(dir, "acct/org/local_a.json"), JSON.stringify({ sessionId: "local_a", title: "A", prs: [{ url: "u" }, { url: 17 }], spawnedFrom: { sessionId: "local_b" } }));
   fs.writeFileSync(path.join(dir, "acct/org/local_bad.json"), "{");
   const desktop = readDesktopSessions(dir);
   assert.deepEqual([...desktop.keys()], ["local_a"]);
   assert.equal(desktop.get("local_a").parent, "local_b");
+  assert.deepEqual(desktop.get("local_a").prUrls, ["u"]); // a non-string url is dropped
 
   fs.writeFileSync(path.join(dir, "index.jsonl"), '{"id":"t1","thread_name":"One"}\n{"id":\n');
   assert.equal(readCodexIndex(path.join(dir, "index.jsonl")).get("t1").name, "One");
@@ -97,4 +98,22 @@ test("the LaunchAgent runs the copied app as a service and escapes its paths", a
   assert.match(xml, new RegExp(`<string>${LABEL}</string>`));
   assert.match(xml, /<string>\/Users\/a&amp;b\/app\/pr-queue\.mjs<\/string>\s*<string>serve<\/string>\s*<string>--service<\/string>/);
   assert.match(xml, /<key>KeepAlive<\/key>\s*<true\/>/);
+});
+
+test("stack parents: same-repo heads only, with case-sensitive branch names", () => {
+  const fork = pr({ key: "o/app#1", owner: "o", repo: "app", headRef: "main", baseRef: "main", crossRepo: true });
+  const child = pr({ key: "o/app#2", owner: "o", repo: "app", headRef: "b", baseRef: "main" });
+  assert.deepEqual(stackEdges([fork, child]), []);
+  const upper = pr({ key: "o/app#3", owner: "o", repo: "App", headRef: "Feature", baseRef: "main" });
+  const lower = pr({ key: "o/app#4", owner: "O", repo: "app", headRef: "x", baseRef: "feature" });
+  const real = pr({ key: "o/app#5", owner: "o", repo: "app", headRef: "y", baseRef: "Feature" });
+  assert.deepEqual(stackEdges([upper, lower, real]).map((e) => [e.from, e.to]), [["o/app#3", "o/app#5"]]);
+});
+
+test("the LaunchAgent carries a chosen port and the config overrides", async () => {
+  const { plist } = await import("../lib/install.mjs");
+  const xml = plist({ node: "/n", script: "/s", log: "/l", port: 4848, env: { PR_QUEUE_CONFIG: "/c/a&b.json" } });
+  assert.match(xml, /<string>--port=4848<\/string>/);
+  assert.match(xml, /<key>PR_QUEUE_CONFIG<\/key>\s*<string>\/c\/a&amp;b\.json<\/string>/);
+  assert.doesNotMatch(plist({ node: "/n", script: "/s", log: "/l" }), /--port/);
 });

@@ -58,3 +58,11 @@ test("pull URLs become lowercase PR keys", () => {
   assert.equal(prKeyFromUrl("https://github.com/Me/App/pull/12"), "me/app#12");
   assert.equal(prKeyFromUrl("https://github.com/me/app/issues/12"), null);
 });
+
+test("reference parsing stays fast on adversarial bodies", () => {
+  for (const body of ["[".repeat(50_000), "<a ".repeat(50_000), "a/".repeat(50_000) + "#1"]) {
+    const t = Date.now();
+    parseGithubRefs(body, { owner: "o", repo: "r", number: 9 });
+    assert.ok(Date.now() - t < 500, `took ${Date.now() - t} ms`);
+  }
+});

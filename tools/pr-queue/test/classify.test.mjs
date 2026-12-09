@@ -168,3 +168,20 @@ test("on an upstream PR your unanswered comment waits for the maintainers", () =
   assert.equal(c.bucket, "waiting");
   assert.ok(c.reasons.includes("your comment awaits a reply"));
 });
+
+test("approvals, quoted footers and upstream maintainers in the reply rule", async () => {
+  const { isAgentText } = await import("../lib/classify.mjs");
+  const base = { requested: ["owner-human"], headCommittedAt: "2026-12-03T10:00:00Z", comments: [{ ...verify(HEAD, "CLEAN"), at: "2026-12-03T11:00:00Z" }] };
+  // An approval after the last agent activity asks nothing.
+  const approved = pr({ ...base, opinions: [{ login: "owner-human", state: "APPROVED", commit: HEAD }], reviews: [{ login: "owner-human", state: "APPROVED", body: "", commit: HEAD, at: "2026-12-03T12:00:00Z" }] });
+  const c = classifyPr(approved, ctx());
+  assert.equal(c.review.awaitingAgent, null);
+  assert.equal(c.bucket, "waiting");
+  // Quoting an agent's footer doesn't make your question an agent's.
+  assert.ok(!isAgentText("> Done.\n> 🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nWhy?"));
+  // On an upstream PR a maintainer's reply ends the wait; CI bots don't.
+  const asked = { login: "owner-human", body: "Still maintained?", at: "2026-12-03T12:00:00Z" };
+  const up = (extra) => pr({ ...base, owner: "upstream-org", author: "owner-human", authorIsBot: false, comments: [...base.comments, asked, extra] });
+  assert.equal(classifyPr(up({ login: "maintainer", body: "Yes.", at: "2026-12-03T13:00:00Z" }), ctx()).review.awaitingAgent, null);
+  assert.equal(classifyPr(up({ login: "github-actions", body: "Preview ready", at: "2026-12-03T13:00:00Z" }), ctx()).review.awaitingAgent, asked.at);
+});

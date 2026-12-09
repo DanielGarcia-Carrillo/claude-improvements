@@ -19,8 +19,8 @@ const PARTS = ["pr-queue.mjs", "server.mjs", "lib", "public", "README.md"];
 
 const xml = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-export function plist({ node, script, log }) {
-  const args = [node, script, "serve", "--service"].map((a) => `    <string>${xml(a)}</string>`).join("\n");
+export function plist({ node, script, log, port = null, env = {} }) {
+  const args = [node, script, "serve", "--service", ...(port ? [`--port=${port}`] : [])].map((a) => `    <string>${xml(a)}</string>`).join("\n");
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -35,7 +35,9 @@ ${args}
   <dict>
     <key>PATH</key>
     <string>/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin</string>
-  </dict>
+${Object.entries(env)
+  .map(([k, v]) => `    <key>${xml(k)}</key>\n    <string>${xml(v)}</string>\n`)
+  .join("")}  </dict>
   <key>RunAtLoad</key>
   <true/>
   <key>KeepAlive</key>
@@ -72,7 +74,11 @@ function unload() {
   for (let i = 0; i < 50 && loaded(); i++) Atomics.wait(pause, 0, 0, 200);
 }
 
-export function install() {
+// launchd doesn't pass the shell's environment, so the config and state overrides that install
+// validated go into the plist; otherwise the service would read the default files.
+const OVERRIDES = ["PR_QUEUE_CONFIG", "PR_QUEUE_STATE"];
+
+export function install({ port = null } = {}) {
   if (process.platform !== "darwin") throw new Error("install sets up a macOS LaunchAgent; run `serve` elsewhere");
   // Copy into a fresh directory, then swap it in, so the running service never sees half a copy.
   const next = `${APP_DIR}.new`;
@@ -87,7 +93,7 @@ export function install() {
   fs.mkdirSync(path.dirname(PLIST), { recursive: true });
   // The node binary that ran install: launchd has no shell PATH or version manager.
   const log = path.join(STATE_DIR, "server.log");
-  fs.writeFileSync(PLIST, plist({ node: process.execPath, script: path.join(APP_DIR, "pr-queue.mjs"), log }));
+  fs.writeFileSync(PLIST, plist({ node: process.execPath, script: path.join(APP_DIR, "pr-queue.mjs"), log, port, env: Object.fromEntries(OVERRIDES.filter((k) => process.env[k]).map((k) => [k, path.resolve(process.env[k])])) }));
   execFileSync(LAUNCHCTL, ["bootstrap", domain(), PLIST]);
   return { appDir: APP_DIR, plist: PLIST, log, node: process.execPath };
 }
