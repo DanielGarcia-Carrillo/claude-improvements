@@ -237,7 +237,7 @@ function row(p) {
           title: p.bucket === 'snoozed' ? 'Show it again' : 'Hide until the PR gets a new commit',
           onclick: async () => {
             await post('/api/snooze', { key: p.key, headSha: p.bucket === 'snoozed' ? null : p.headSha })
-            load()
+            void load() // load() catches and shows its own errors
           },
         },
         p.bucket === 'snoozed' ? 'Unsnooze' : 'Snooze',
@@ -700,6 +700,7 @@ function renderLegend() {
 // ---------- shell ----------
 function renderAll() {
   const d = state.data
+  if (!d) return
   const notices = []
   if (d.lastError)
     notices.push(
@@ -1057,10 +1058,10 @@ $('tabGraph').addEventListener('click', () => setView('graph'))
 $('tabMilestones').addEventListener('click', () => setView('milestones'))
 $('refresh').addEventListener('click', async () => {
   await post('/api/refresh')
-  load()
+  void load()
 })
 for (const id of ['fAuthor', 'fDrafts', 'fInherit', 'fText', 'gYou', 'gArchived', 'mWithPrs', 'mBacklog'])
   $(id).addEventListener('input', renderView)
 renderLegend()
-load()
+void load()
 setInterval(load, 30000)
