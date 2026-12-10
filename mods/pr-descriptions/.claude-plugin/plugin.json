@@ -1,0 +1,9 @@
+{
+  "name": "pr-descriptions",
+  "version": "0.1.0",
+  "description": "Write, update and review pull request descriptions that tell reviewers why a change exists and how it was checked.",
+  "license": "MIT",
+  "author": {
+    "name": "Daniel Garcia Carrillo"
+  }
+}
