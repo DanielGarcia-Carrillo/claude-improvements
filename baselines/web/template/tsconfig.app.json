@@ -6,7 +6,7 @@
     "jsx": "react-jsx"
   },
   "include": ["src"],
-  // The service worker runs in a different global scope; tsconfig.sw.json
-  // checks it against the WebWorker library instead of the DOM.
-  "exclude": ["src/sw.ts", "src/kill-switch/sw.ts"]
+  // Service workers (every sw.ts) run in a different global scope; tsconfig.sw.json
+  // checks them against the WebWorker library instead of the DOM.
+  "exclude": ["src/**/sw.ts"]
 }

@@ -5,5 +5,5 @@
   "singleQuote": true,
   "sortImports": {},
   "sortPackageJson": true,
-  "ignorePatterns": ["dist", "storybook-static", "pnpm-lock.yaml", "src/routeTree.gen.ts"]
+  "ignorePatterns": ["dist", "storybook-static", "pnpm-lock.yaml", "**/routeTree.gen.ts"]
 }
