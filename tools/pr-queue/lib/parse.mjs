@@ -64,7 +64,15 @@ function dropAnchors(text) {
 // Markdown links: the label is dropped, and the URL kept only when it points at GitHub. One
 // forward pass remembers the last `[` and `]`, and the end of the last URL scan: a URL runs to
 // the first `)` or whitespace, so a later `](` before that point would stop at the same place
-// and is skipped. Every character is visited a bounded number of times, whatever the input.
+// and is skipped. A bracket after an odd run of backslashes is literal text, as in Markdown.
+// Every character is visited a bounded number of times, whatever the input: a backslash run is
+// counted back only from the one bracket that follows it.
+function escapedAt(text, k) {
+  let n = 0
+  while (k - n - 1 >= 0 && text[k - n - 1] === '\\') n++
+  return n % 2 === 1
+}
+
 function dropMarkdownLinks(text) {
   let out = ''
   let from = 0
@@ -75,13 +83,14 @@ function dropMarkdownLinks(text) {
   for (let i = text.indexOf('](', 0); i !== -1; i = text.indexOf('](', i + 2)) {
     if (!/^https?:/.test(text.slice(i + 2, i + 8))) continue
     if (i < urlEnd) continue
+    if (escapedAt(text, i)) continue // `\](` closes no label
     let j = i + 2
     while (j < text.length && text[j] !== ')' && !/\s/.test(text[j])) j++
     urlEnd = j
     if (text[j] !== ')') continue // not a link: whitespace or the end came first
     for (; scan < i; scan++) {
-      if (text[scan] === '[') open = scan
-      else if (text[scan] === ']') close = scan
+      if (text[scan] === '[' && !escapedAt(text, scan)) open = scan
+      else if (text[scan] === ']' && !escapedAt(text, scan)) close = scan
     }
     if (open < from || close > open) continue // no `[` opens this label
     const url = text.slice(i + 2, j)

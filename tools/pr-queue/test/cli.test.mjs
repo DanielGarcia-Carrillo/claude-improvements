@@ -60,3 +60,12 @@ test('dump prints every bucket and the graph summary', async () => {
   assert.match(r.stdout, /\(0\)/)
   assert.match(r.stdout, /graph: 0 nodes/)
 })
+
+// An unknown command, so a regression can't reach `install` and touch the real LaunchAgent.
+test('rejects a port that is not 1 to 65535 before running any command', async () => {
+  for (const port of ['0', '-1', 'abc', '70000', '']) {
+    const r = await cli(['frobnicate', `--port=${port}`], config({ githubLogin: 'owner-human' }))
+    assert.equal(r.code, 2)
+    assert.match(r.stderr, /the port must be a whole number from 1 to 65535/)
+  }
+})

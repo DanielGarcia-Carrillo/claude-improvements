@@ -31,7 +31,34 @@ function writePrivate(file, data) {
   fs.renameSync(tmp, file)
 }
 
-const readSnoozes = () => readJson(SNOOZE_FILE, {})
+// No file means no snoozes. A file that doesn't parse is kept: the snoozes are off (with a
+// warning) until the next snooze moves it to snoozed.json.bad and writes a fresh one.
+function loadSnoozes() {
+  let text
+  try {
+    text = fs.readFileSync(SNOOZE_FILE, 'utf8')
+  } catch (e) {
+    if (e.code === 'ENOENT') return { snoozes: {}, bad: false }
+    throw e
+  }
+  try {
+    const snoozes = JSON.parse(text)
+    if (snoozes && typeof snoozes === 'object' && !Array.isArray(snoozes)) return { snoozes, bad: false }
+  } catch {
+    // reported below
+  }
+  return { snoozes: {}, bad: true }
+}
+
+const BAD_SNOOZES = `${SNOOZE_FILE} is not a JSON object, so snoozes are off; the next snooze moves it to snoozed.json.bad.`
+
+function withSnoozes(cfg, inputs) {
+  const { snoozes, bad } = loadSnoozes()
+  return {
+    ...assemble({ cfg, ...inputs, snoozes }),
+    warnings: bad ? [...inputs.warnings, BAD_SNOOZES] : inputs.warnings,
+  }
+}
 
 // One refresh at a time; returns the snapshot. Shared by the server and `dump`.
 export function makeRefresher(cfg) {
@@ -47,13 +74,13 @@ export function makeRefresher(cfg) {
       running = (async () => {
         const key = cfg.linearTeams.length ? await readKeychain(cfg.linearKeychainService) : null
         inputs = await fetchInputs(cfg, { gh, linear: key ? makeLinear(key) : null })
-        return { ...assemble({ cfg, ...inputs, snoozes: readSnoozes() }), warnings: inputs.warnings }
+        return withSnoozes(cfg, inputs)
       })().finally(() => (running = null))
       return running
     },
     // Re-classify from the last fetch, e.g. after a snooze; no network.
     reassemble() {
-      return inputs ? { ...assemble({ cfg, ...inputs, snoozes: readSnoozes() }), warnings: inputs.warnings } : null
+      return inputs ? withSnoozes(cfg, inputs) : null
     },
     get refreshing() {
       return Boolean(running)
@@ -125,7 +152,8 @@ export function serve(cfg) {
         if (url.pathname === '/api/snooze') {
           const body = JSON.parse((await readBody(req)) || '{}')
           if (typeof body.key !== 'string') return sendJson(res, 400, { error: 'key required' })
-          const snoozes = readSnoozes()
+          const { snoozes, bad } = loadSnoozes()
+          if (bad) fs.renameSync(SNOOZE_FILE, `${SNOOZE_FILE}.bad`)
           if (body.headSha) snoozes[body.key] = String(body.headSha)
           else delete snoozes[body.key]
           writePrivate(SNOOZE_FILE, JSON.stringify(snoozes, null, 1))
@@ -136,7 +164,10 @@ export function serve(cfg) {
       }
       send(res, 404, 'text/plain', 'not found')
     } catch (e) {
-      sendJson(res, 500, { error: e.message })
+      // A body over the limit stops being read; closing the connection after the response keeps
+      // the rest from being parsed as another request.
+      if (e.status === 413) res.setHeader('connection', 'close')
+      sendJson(res, e.status || 500, { error: e.message })
     }
   })
 
@@ -169,14 +200,23 @@ function send(res, status, type, body) {
 
 const sendJson = (res, status, obj) => send(res, status, 'application/json', JSON.stringify(obj))
 
+const BODY_LIMIT = 10_000
+
 function readBody(req) {
   return new Promise((resolve, reject) => {
     let data = ''
+    let over = false
     req.on('data', (d) => {
+      if (over) return
       data += d
-      if (data.length > 10_000) req.destroy()
+      if (data.length > BODY_LIMIT) {
+        over = true
+        reject(Object.assign(new Error(`request body over ${BODY_LIMIT} bytes`), { status: 413 }))
+      }
     })
-    req.on('end', () => resolve(data))
+    req.on('end', () => {
+      if (!over) resolve(data)
+    })
     req.on('error', reject)
   })
 }

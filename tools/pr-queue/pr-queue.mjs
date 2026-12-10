@@ -9,18 +9,27 @@
 
 import { BUCKETS } from './lib/classify.mjs'
 import { loadConfig } from './lib/config.mjs'
-import { install, uninstall } from './lib/install.mjs'
+import { install, uninstall, validPort } from './lib/install.mjs'
 import { makeRefresher, serve } from './server.mjs'
 
 const [cmd = 'serve', ...rest] = process.argv.slice(2)
 const flags = new Set(rest.filter((a) => a.startsWith('--')))
-const portArg = rest.find((a) => /^--port=\d+$/.test(a))
+const portArg = rest.find((a) => a.startsWith('--port='))
+if (portArg && !(/^--port=\d+$/.test(portArg) && validPort(Number(portArg.slice('--port='.length))))) {
+  console.error(`${portArg}: the port must be a whole number from 1 to 65535`)
+  process.exit(2)
+}
 
 // Cleanup needs no configuration, so it works even when the config is gone or broken.
 if (cmd === 'uninstall') {
-  const r = uninstall()
-  console.log(`Removed ${r.plist} and ${r.appDir}`)
-  process.exit(0)
+  try {
+    const r = uninstall()
+    console.log(`Removed ${r.plist} and ${r.appDir}`)
+    process.exit(0)
+  } catch (e) {
+    console.error(e.message)
+    process.exit(1)
+  }
 }
 
 let cfg
@@ -37,7 +46,13 @@ try {
 
 if (cmd === 'serve') serve(cfg)
 else if (cmd === 'install') {
-  const r = install({ port: portArg ? cfg.port : null })
+  let r
+  try {
+    r = install({ port: portArg ? cfg.port : null })
+  } catch (e) {
+    console.error(e.message)
+    process.exit(1)
+  }
   console.log(
     `Installed ${r.appDir}\nLaunchAgent ${r.plist} (node ${r.node})\nLog ${r.log}\nOpen http://127.0.0.1:${cfg.port}/`,
   )

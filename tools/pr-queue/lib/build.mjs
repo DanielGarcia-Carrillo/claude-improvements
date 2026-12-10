@@ -166,7 +166,12 @@ export async function fetchInputs(cfg, { gh, linear }) {
     warnings.push(`No Linear key in keychain item "${cfg.linearKeychainService}": Linear priorities are off.`)
   else {
     const keys = prs.flatMap((pr) => parseIssueKeys(`${pr.title}\n${pr.body}`, cfg.linearTeams))
-    linearTask = fetchLinear(linear, cfg.linearTeams, keys).catch((e) => {
+    linearTask = fetchLinear(
+      linear,
+      cfg.linearTeams,
+      keys,
+      prs.map((pr) => pr.key),
+    ).catch((e) => {
       warnings.push(`Linear unavailable: ${e.message}`)
       return new Map()
     })

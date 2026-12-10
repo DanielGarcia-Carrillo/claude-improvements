@@ -62,6 +62,9 @@ export function makeGh(cfg) {
       child.stdout.on('data', (d) => (out += d))
       child.stderr.on('data', (d) => (err += d))
       child.on('error', reject)
+      // A gh that exits before reading its input makes the write fail with EPIPE; without a
+      // listener that error would crash the server. The exit code reports the failure instead.
+      child.stdin.on('error', () => {})
       child.on('close', (code) => {
         clearTimeout(timer)
         // GraphQL answers with partial data plus errors; keep the data.

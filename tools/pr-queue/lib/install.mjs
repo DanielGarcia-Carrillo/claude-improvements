@@ -21,7 +21,7 @@ const PARTS = ['pr-queue.mjs', 'server.mjs', 'lib', 'public', 'README.md']
 const xml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
 export function plist({ node, script, log, port = null, env = {} }) {
-  const args = [node, script, 'serve', '--service', ...(port ? [`--port=${port}`] : [])]
+  const args = [node, script, 'serve', '--service', ...(port != null ? [`--port=${port}`] : [])]
     .map((a) => `    <string>${xml(a)}</string>`)
     .join('\n')
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -75,7 +75,13 @@ function unload() {
   }
   const pause = new Int32Array(new SharedArrayBuffer(4))
   for (let i = 0; i < 50 && loaded(); i++) Atomics.wait(pause, 0, 0, 200)
+  if (loaded())
+    throw new Error(
+      `launchd still has ${LABEL} loaded after bootout, so nothing was removed. Run \`launchctl bootout ${domain()}/${LABEL}\`, then try again.`,
+    )
 }
+
+export const validPort = (p) => Number.isInteger(p) && p > 0 && p < 65536
 
 // launchd doesn't pass the shell's environment, so the config and state overrides that install
 // validated go into the plist (as the absolute paths config.mjs resolved); otherwise the service
@@ -83,6 +89,7 @@ function unload() {
 
 export function install({ port = null } = {}) {
   if (process.platform !== 'darwin') throw new Error('install sets up a macOS LaunchAgent; run `serve` elsewhere')
+  if (port != null && !validPort(port)) throw new Error(`invalid port ${port}: use 1-65535`)
   // Copy into a fresh directory, then swap it in, so the running service never sees half a copy.
   const next = `${APP_DIR}.new`
   fs.rmSync(next, { recursive: true, force: true })

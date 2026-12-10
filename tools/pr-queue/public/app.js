@@ -100,17 +100,30 @@ function compare(a, b) {
   return String(a.createdAt).localeCompare(String(b.createdAt))
 }
 
-function passes(p) {
-  const author = $('fAuthor').value,
-    text = $('fText').value.trim().toLowerCase()
+// The filters that judge a PR by itself: repo, author and drafts.
+function prFiltersPass(p) {
+  const author = $('fAuthor').value
   if (!repoShown(`${p.owner}/${p.repo}`)) return false
-  if (!prMilestones(p).some(msFilter.shown)) return false
   if (author === 'bot' && !p.authorIsBot) return false
   if (author === 'own' && !p.own) return false
   if (author === 'other' && (p.own || p.authorIsBot)) return false
   if (!$('fDrafts').checked && p.isDraft) return false
+  return true
+}
+
+function passes(p) {
+  const text = $('fText').value.trim().toLowerCase()
+  if (!prFiltersPass(p)) return false
+  if (!prMilestones(p).some(msFilter.shown)) return false
   if (text && !`${p.title} ${p.repo}#${p.number} ${p.links.join(' ')}`.toLowerCase().includes(text)) return false
   return true
+}
+
+// Re-rendering replaces the headers, so put keyboard focus back on the one that had it.
+function keepFocus(render) {
+  const key = document.activeElement?.dataset?.focus
+  render()
+  if (key) document.querySelector(`[data-focus="${CSS.escape(key)}"]`)?.focus()
 }
 
 function age(iso) {
@@ -235,10 +248,10 @@ function row(p) {
         {
           type: 'button',
           title: p.bucket === 'snoozed' ? 'Show it again' : 'Hide until the PR gets a new commit',
-          onclick: async () => {
-            await post('/api/snooze', { key: p.key, headSha: p.bucket === 'snoozed' ? null : p.headSha })
-            void load() // load() catches and shows its own errors
-          },
+          onclick: () =>
+            act(p.bucket === 'snoozed' ? 'Unsnooze' : 'Snooze', () =>
+              post('/api/snooze', { key: p.key, headSha: p.bucket === 'snoozed' ? null : p.headSha }),
+            ),
         },
         p.bucket === 'snoozed' ? 'Unsnooze' : 'Snooze',
       )
@@ -290,12 +303,22 @@ function renderQueue() {
           'th',
           {
             scope: 'col',
+            class: 'sortable',
             'aria-sort': i === 0 ? (state.sort[0].dir > 0 ? 'ascending' : 'descending') : null,
-            onclick: (e) => sortBy(c.key, e.shiftKey),
           },
-          c.label,
-          ' ',
-          h('span', { class: 'ord' }, mark),
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'hd',
+              'data-focus': `sort:${b.id}:${c.key}`,
+              title: 'Sort by this column; shift-click adds a tie-breaker',
+              onclick: (e) => sortBy(c.key, e.shiftKey),
+            },
+            c.label,
+            ' ',
+            h('span', { class: 'ord' }, mark),
+          ),
         )
       }),
     )
@@ -308,15 +331,23 @@ function renderQueue() {
         { class: collapsed ? 'collapsed' : '' },
         h(
           'h2',
-          {
-            onclick: () => {
-              toggle(state.collapsed, b.id)
-              renderQueue()
+          {},
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'hd',
+              'aria-expanded': String(!collapsed),
+              'data-focus': `bucket:${b.id}`,
+              onclick: () => {
+                toggle(state.collapsed, b.id)
+                keepFocus(renderQueue)
+              },
             },
-          },
-          h('span', { class: 'dot', style: `background:${BUCKET_COLOR[b.id]}` }),
-          `${b.title} (${rows.length})`,
-          h('span', { class: 'sub' }, collapsed ? '▸' : '▾'),
+            h('span', { class: 'dot', style: `background:${BUCKET_COLOR[b.id]}` }),
+            `${b.title} (${rows.length})`,
+            h('span', { class: 'sub', 'aria-hidden': 'true' }, collapsed ? '▸' : '▾'),
+          ),
           b.hint ? h('span', { class: 'sub hint' }, b.hint) : null,
         ),
         h('div', { class: 'wrap' }, h('table', {}, h('thead', {}, head), body)),
@@ -332,7 +363,7 @@ function sortBy(key, add) {
     else state.sort.push({ key, dir: 1 })
   } else if (i === 0) state.sort[0].dir *= -1
   else state.sort = [{ key, dir: 1 }]
-  renderQueue()
+  keepFocus(renderQueue)
 }
 
 // ---------- graph ----------
@@ -698,11 +729,39 @@ function renderLegend() {
 }
 
 // ---------- shell ----------
-function renderAll() {
+// Errors of this page's own requests come first, then the server's refresh error and warnings.
+function renderNotices() {
   const d = state.data
-  if (!d) return
   const notices = []
-  if (d.lastError)
+  if (state.loadError)
+    notices.push(
+      h(
+        'div',
+        { class: 'notice bad' },
+        `Couldn't load the queue: ${state.loadError}.${d ? ' Showing the last data received.' : ''}`,
+      ),
+    )
+  if (state.actionError)
+    notices.push(
+      h(
+        'div',
+        { class: 'notice bad' },
+        state.actionError,
+        ' ',
+        h(
+          'button',
+          {
+            type: 'button',
+            onclick: () => {
+              state.actionError = null
+              renderNotices()
+            },
+          },
+          'Dismiss',
+        ),
+      ),
+    )
+  if (d?.lastError)
     notices.push(
       h(
         'div',
@@ -710,8 +769,26 @@ function renderAll() {
         `Refresh failed: ${d.lastError}. Showing data from ${d.lastSuccessAt ? new Date(d.lastSuccessAt).toLocaleString() : 'never'}.`,
       ),
     )
-  for (const w of d.snapshot?.warnings || []) notices.push(h('div', { class: 'notice' }, w))
+  for (const w of d?.snapshot?.warnings || []) notices.push(h('div', { class: 'notice' }, w))
   $('notices').replaceChildren(...notices)
+}
+
+// A button's request: a failure stays on the page until dismissed or the next action succeeds.
+async function act(what, request) {
+  try {
+    await request()
+    state.actionError = null
+  } catch (e) {
+    state.actionError = `${what} failed: ${e.message}`
+  }
+  renderNotices()
+  void load() // load() catches and shows its own errors
+}
+
+function renderAll() {
+  renderNotices()
+  const d = state.data
+  if (!d) return
   if (!d.snapshot) {
     $('queueView').replaceChildren(h('p', { class: 'empty' }, d.refreshing ? 'Loading…' : 'No data yet.'))
     return
@@ -755,6 +832,7 @@ function multiSelect({ prefix, storageKey, items, display = (v) => v }) {
   const menu = $(`${prefix}Menu`)
   const api = {
     shown: (v) => !none && (sel.size === 0 || sel.has(v)),
+    restricted: () => none || sel.size > 0,
     set(next, isNone = false) {
       none = isNone
       // Every value ticked is the same as "All".
@@ -860,19 +938,23 @@ const msFilter = multiSelect({
   prefix: 'fMs',
   storageKey: 'pr-queue.milestones',
   items: () => {
-    const tasks = state.data?.snapshot?.tasks || []
+    const snap = state.data?.snapshot
     const meta = new Map()
-    for (const t of tasks) {
-      const k = msKey(t)
+    const add = (i, open) => {
+      const k = msKey(i)
       const m = meta.get(k) || {
         n: 0,
-        project: t.project || '\uffff',
-        order: t.milestone?.sortOrder ?? 1e9,
-        due: t.milestone?.targetDate || '9999',
+        project: i.project || '\uffff',
+        order: i.milestone?.sortOrder ?? 1e9,
+        due: i.milestone?.targetDate || '9999',
       }
-      m.n++
+      if (open) m.n++
       meta.set(k, m)
     }
+    // The count is open tasks. Issues that PRs link to add their milestones too (a completed
+    // issue's, say), so every milestone a PR can be filtered by is offered, without adding to it.
+    for (const t of snap?.tasks || []) add(t, true)
+    for (const i of Object.values(snap?.issues || {})) add(i, false)
     if (!meta.has(NO_MS)) meta.set(NO_MS, { n: 0, project: '\uffff', order: 1e9, due: '9999' })
     const rank = (k) => (k === NO_MS ? 1 : 0)
     return [...meta]
@@ -890,13 +972,17 @@ const msFilter = multiSelect({
 async function load() {
   try {
     const res = await fetch('/api/queue')
+    // A failed request keeps the last good snapshot on the page.
+    if (!res.ok) throw new Error(`HTTP ${res.status} ${(await res.text()).slice(0, 200)}`.trim())
     state.data = await res.json()
+    state.loadError = null
     renderAll()
     // Check back soon while a refresh runs, instead of waiting for the next 30-second poll.
     clearTimeout(load.soon)
     if (state.data.refreshing) load.soon = setTimeout(load, 3000)
   } catch (e) {
-    $('notices').replaceChildren(h('div', { class: 'notice bad' }, `Server unreachable: ${e.message}`))
+    state.loadError = e.message
+    renderNotices()
   }
 }
 
@@ -928,10 +1014,18 @@ function renderMilestones() {
   const snap = state.data.snapshot
   const prs = new Map(snap.prs.map((p) => [p.key, p]))
   const text = $('fText').value.trim().toLowerCase()
+  // The repo, author and drafts filters reach a task through its open PRs: a task shows only the
+  // PRs that pass them, and is hidden when it has PRs and none pass. A task with no PRs shows
+  // only while the repo and author filters are unrestricted.
+  const prFiltered = repoFilter.restricted() || $('fAuthor').value !== ''
+  const shownPrs = new Map()
   const tasks = (snap.tasks || []).filter((t) => {
     if (!$('mBacklog').checked && (t.stateType === 'backlog' || t.stateType === 'triage')) return false
-    const shownPrs = t.prs.filter((k) => prs.has(k) && passes(prs.get(k)))
-    if ($('mWithPrs').checked && !shownPrs.length) return false
+    const linked = t.prs.filter((k) => prs.has(k))
+    const shown = linked.filter((k) => prFiltersPass(prs.get(k)))
+    shownPrs.set(t.id, shown)
+    if (linked.length ? !shown.length : prFiltered) return false
+    if ($('mWithPrs').checked && !shown.length) return false
     if (text && !`${t.id} ${t.title}`.toLowerCase().includes(text)) return false
     if (!msFilter.shown(msKey(t))) return false
     return true
@@ -965,7 +1059,10 @@ function renderMilestones() {
           (STATE_ORDER[a.stateType] ?? 9) - (STATE_ORDER[b.stateType] ?? 9) ||
           a.id.localeCompare(b.id, undefined, { numeric: true }),
       )
-      const needYou = rows.reduce((n, t) => n + t.prs.filter((k) => prs.get(k)?.bucket === 'needsYou').length, 0)
+      const needYou = rows.reduce(
+        (n, t) => n + shownPrs.get(t.id).filter((k) => prs.get(k).bucket === 'needsYou').length,
+        0,
+      )
       const started = rows.filter((t) => t.stateType === 'started').length
       const noPri = rows.filter((t) => taskPri(t) === 5).length
       return h(
@@ -973,25 +1070,39 @@ function renderMilestones() {
         { class: collapsed ? 'collapsed' : '' },
         h(
           'h2',
-          {
-            onclick: () => {
-              toggle(state.msCollapsed, id)
-              renderMilestones()
+          {},
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'hd',
+              'aria-expanded': String(!collapsed),
+              'data-focus': `ms:${id}`,
+              onclick: () => {
+                toggle(state.msCollapsed, id)
+                keepFocus(renderMilestones)
+              },
             },
-          },
-          h('span', {}, g.project || 'No project', ' › ', g.milestone ? g.milestone.name : h('i', {}, 'No milestone')),
-          h('span', { class: 'sub' }, `(${rows.length})`),
-          g.milestone?.targetDate ? h('span', { class: 'pill' }, `due ${g.milestone.targetDate}`) : null,
-          h('span', { class: 'sub' }, `${started} started`),
-          noPri ? h('span', { class: 'pill' }, `${noPri} without priority`) : null,
-          needYou
-            ? h(
-                'span',
-                { class: 'pill', style: 'border-color:var(--you);color:var(--you)' },
-                `${needYou} PR${needYou > 1 ? 's need' : ' needs'} you`,
-              )
-            : null,
-          h('span', { class: 'sub' }, collapsed ? '▸' : '▾'),
+            h(
+              'span',
+              {},
+              g.project || 'No project',
+              ' › ',
+              g.milestone ? g.milestone.name : h('i', {}, 'No milestone'),
+            ),
+            h('span', { class: 'sub' }, `(${rows.length})`),
+            g.milestone?.targetDate ? h('span', { class: 'pill' }, `due ${g.milestone.targetDate}`) : null,
+            h('span', { class: 'sub' }, `${started} started`),
+            noPri ? h('span', { class: 'pill' }, `${noPri} without priority`) : null,
+            needYou
+              ? h(
+                  'span',
+                  { class: 'pill', style: 'border-color:var(--you);color:var(--you)' },
+                  `${needYou} PR${needYou > 1 ? 's need' : ' needs'} you`,
+                )
+              : null,
+            h('span', { class: 'sub', 'aria-hidden': 'true' }, collapsed ? '▸' : '▾'),
+          ),
         ),
         h(
           'div',
@@ -1005,9 +1116,7 @@ function renderMilestones() {
               h(
                 'tr',
                 {},
-                ['Priority', 'Task', 'Status', 'Open PRs'].map((c) =>
-                  h('th', { scope: 'col', style: 'cursor:default' }, c),
-                ),
+                ['Priority', 'Task', 'Status', 'Open PRs'].map((c) => h('th', { scope: 'col' }, c)),
               ),
             ),
             h(
@@ -1029,19 +1138,17 @@ function renderMilestones() {
                   h(
                     'td',
                     {},
-                    t.prs
-                      .filter((k) => prs.has(k))
-                      .map((k) => {
-                        const p = prs.get(k)
-                        return h(
-                          'div',
-                          { title: p.reasons.join('; ') },
-                          h('span', { class: 'dot', style: `background:${BUCKET_COLOR[p.bucket]}` }),
-                          ' ',
-                          link(p.url, `${p.repo}#${p.number}`),
-                          h('span', { class: 'sub' }, ` ${p.isDraft ? 'draft · ' : ''}${p.reasons[0] || ''}`),
-                        )
-                      }),
+                    shownPrs.get(t.id).map((k) => {
+                      const p = prs.get(k)
+                      return h(
+                        'div',
+                        { title: p.reasons.join('; ') },
+                        h('span', { class: 'dot', style: `background:${BUCKET_COLOR[p.bucket]}` }),
+                        ' ',
+                        link(p.url, `${p.repo}#${p.number}`),
+                        h('span', { class: 'sub' }, ` ${p.isDraft ? 'draft · ' : ''}${p.reasons[0] || ''}`),
+                      )
+                    }),
                   ),
                 ),
               ),
@@ -1056,10 +1163,7 @@ function renderMilestones() {
 $('tabQueue').addEventListener('click', () => setView('queue'))
 $('tabGraph').addEventListener('click', () => setView('graph'))
 $('tabMilestones').addEventListener('click', () => setView('milestones'))
-$('refresh').addEventListener('click', async () => {
-  await post('/api/refresh')
-  void load()
-})
+$('refresh').addEventListener('click', () => act('Starting a refresh', () => post('/api/refresh')))
 for (const id of ['fAuthor', 'fDrafts', 'fInherit', 'fText', 'gYou', 'gArchived', 'mWithPrs', 'mBacklog'])
   $(id).addEventListener('input', renderView)
 renderLegend()
