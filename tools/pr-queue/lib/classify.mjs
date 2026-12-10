@@ -154,11 +154,13 @@ export function awaitingAgent(pr, ctx) {
 }
 
 // Verifier findings settled in their threads (see "Threads" in the shared PR guide). A blocking
-// finding is settled when you resolved its thread or the verifier replied "Confirmed at" with its
-// provenance line; agents all resolve as the same bot, so their resolving alone doesn't count.
+// finding is settled when you resolved its thread or an agent login (`agentLogins` or the PR's bot
+// author) replied "Confirmed at" with its provenance line; agents all resolve as the same bot, so their resolving alone doesn't count.
 // A nonblocking finding is settled once its thread is resolved. Null when no thread carries a
 // `verify-finding:v1` marker.
-export function verifierThreads(pr, me) {
+export function verifierThreads(pr, ctx) {
+  const me = norm(ctx.login)
+  const agents = agentLogins(pr, ctx)
   const t = { blockingOpen: 0, blockingSettled: 0, nonblockingOpen: 0 }
   let any = false
   for (const thread of pr.threads || []) {
@@ -171,7 +173,8 @@ export function verifierThreads(pr, me) {
       continue
     }
     const settled =
-      (thread.resolved && me && norm(thread.resolvedBy) === me) || replies.some((r) => isVerifierConfirmation(r.body))
+      (thread.resolved && me && norm(thread.resolvedBy) === me) ||
+      replies.some((r) => agents.has(norm(r.login)) && isVerifierConfirmation(r.body))
     if (settled) t.blockingSettled++
     else t.blockingOpen++
   }
@@ -250,7 +253,7 @@ export function reviewState(pr, ctx) {
     verdictAtHead,
     verdictLabels: [...new Set(atHead.map((v) => v.label).filter(Boolean))],
     verdictDetail,
-    verifierThreads: verifierThreads(pr, me),
+    verifierThreads: verifierThreads(pr, ctx),
     staleVerdict,
     botReviewsAtHead,
     botSkipped,

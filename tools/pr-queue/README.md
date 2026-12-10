@@ -107,8 +107,8 @@ or one that disagrees with its verdict line, count as before, with no counts sho
 **Verifier threads:** a verifier's inline findings carry a hidden `verify-finding:v1` marker.
 The review column counts them from the PR's review threads: blocking findings still open,
 blocking findings settled in their thread, and nonblocking findings still open. A blocking
-finding is settled when you resolved its thread, or when the verifier replied "Confirmed at"
-with its `<sub>` provenance line; a thread an agent resolved without that reply stays open,
+finding is settled when you resolved its thread, or when the verifier (the PR's bot author or a
+login in `agentLogins`) replied "Confirmed at" with its `<sub>` provenance line; a thread an agent resolved without that reply stays open,
 since all agents resolve as the same bot. A blocking finding that isn't settled keeps the PR in
 "Needs fixes", even when the newest verdict is CLEAN. The verdict itself still comes from the
 newest verify review at the head.

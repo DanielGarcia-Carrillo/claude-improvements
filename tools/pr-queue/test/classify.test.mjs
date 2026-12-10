@@ -389,4 +389,8 @@ test('verifier findings settled in their threads', () => {
   assert.ok(two.reasons.includes('2 blocking verifier threads not settled'))
   const settled = classifyPr(pr({ ...clean, threads: [thread(finding(true, 1), {}, [confirmed])] }), ctx())
   assert.notEqual(settled.bucket, 'needsFix')
+  // A "Confirmed at" reply counts only from an agent login, not from anyone who copies its format.
+  const stranger = thread(finding(true, 1))
+  stranger.comments.push({ body: confirmed, login: 'someone-else' })
+  assert.equal(classifyPr(pr({ ...clean, threads: [stranger] }), ctx()).bucket, 'needsFix')
 })
