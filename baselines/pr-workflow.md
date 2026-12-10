@@ -23,7 +23,7 @@ A CLEAN verdict is for one commit. It carries over to a later head without a new
 - **Pure rebase:** `git range-diff <verified-sha>...<head>` shows no change to the PR's own commits.
 - **Small requested fixes:** every change since the verified commit is a small fix that someone explicitly asked for on that PR. That covers Daniel's feedback, and a reviewer's nonblocking (medium, low or nit) suggestions. Each fix must be about the size the request implies, typically a few dozen lines, plus the call sites, tests and docs it forces. Nothing else may have changed. The exclusions in "When an approval carries over" apply here as well: no change to architecture or design, a public interface or contract, a stored format or baseline key, a dependency, security or permissions, CI or deployment, or data handling.
 
-For small requested fixes, a delta check replaces the full verify. An agent other than the fixes' author reviews only the diff from the verified commit to the head (`git diff <verified-sha> <head>`). That's the orchestrator or the original verifier; in a session with no orchestrator, a fresh session reviewing only the delta. The delta check confirms each change matches its request and nothing else changed. It also confirms the required local checks pass at the new head. It then posts its record in the verifier comment format below with `scope=delta`, at the new head. The Reviewed line names the CLEAN it carries over from, and Earlier comments maps each request to its commit. The verdict is CLEAN, or FINDINGS with the reason the carry-over fails.
+For small requested fixes, a delta check replaces the full verify. An agent other than the fixes' author reviews only the diff from the verified commit to the head (`git diff <verified-sha> <head>`). That's the orchestrator or the original verifier; in a session with no orchestrator, a fresh session reviewing only the delta. The delta check confirms each change matches its request and nothing else changed. It also confirms the required local checks pass at the new head. It then posts its record in the verifier comment format below with `scope=delta`, at the new head. The reviewer line names the CLEAN it carries over from, and **What I read** maps each request to its commit. The verdict is CLEAN, or FINDINGS with the reason the carry-over fails.
 
 A pure rebase gets the same record. Whoever checks the range-diff posts it at the new head with `scope=delta`, and names the range-diff as what it reviewed, so the PR queue sees a verdict for that head.
 
@@ -47,7 +47,7 @@ Submit one review per verify, through `POST /repos/<owner>/<repo>/pulls/<n>/revi
 <!-- verify:v1 verdict=<CLEAN|FINDINGS> head=<full head sha> base=<full merge-base sha> blocking=<n> nonblocking=<n> outstanding=<n> scope=<full|delta> reviewer=<claude-code|codex> session=<session id, or - on public repos> waiting_on=<comma-separated gates, or none> -->
 **<n> outstanding blocking comments**
 <n> nonblocking (<n> medium, <n> low, <n> nit)
-Earlier comments: <none outstanding | n outstanding>
+Earlier comments: <none outstanding | n outstanding, k of them blocking>
 
 **Action items to merge:** <nothing this verifier can see, or the list below>
 - <gate>: <its state, about 10 words>
@@ -57,7 +57,7 @@ Earlier comments: <none outstanding | n outstanding>
 
 ### Findings
 
-Reply in each finding's thread below, and resolve it when settled.
+Reply in each finding's thread below. Only the verifier or Daniel settles a blocking one.
 
 1. **[<severity>] [blocking]** `<path>:<line>`: <what is wrong, one sentence>.
 2. **[<severity>] [nonblocking]** `<path>:<line>`: <one sentence> ([open since `<short>`](<thread link>)).
@@ -125,14 +125,14 @@ Give each inline comment `path`, `line` and `side: RIGHT` (`side: LEFT` for a de
 **The first two lines are the contract.**
 
 - Line 1 is the verdict, unchanged from earlier verdicts so existing greps keep working: `**Verify <short-sha>: CLEAN**` or `**Verify <short-sha>: FINDINGS**`, then ` · ` and the reviewer label. Use the first 8 characters of the head SHA. CLEAN means no unresolved blocking findings, whether new or outstanding from an earlier verify; otherwise FINDINGS.
-- Line 2 is the machine marker, an HTML comment that GitHub doesn't render: `<!-- verify:v1 ` and then `key=value` pairs in the order shown, separated by single spaces, with no spaces inside a value, ending ` -->`. SHAs are full 40-character SHAs. `outstanding` counts earlier blocking findings that are still unresolved. A parser should read line 2 when it is there and fall back to line 1 for older verdicts:
+- Line 2 is the machine marker, an HTML comment that GitHub doesn't render: `<!-- verify:v1 ` and then `key=value` pairs in the order shown, separated by single spaces, with no spaces inside a value, ending ` -->`. SHAs are full 40-character SHAs. `outstanding` counts earlier blocking findings that are still unresolved; the visible "Earlier comments" line counts every open earlier item and says how many of them are blocking. A parser should read line 2 when it is there and fall back to line 1 for older verdicts:
 
   ```text
   ^\*\*Verify ([0-9a-f]{7,40}): (CLEAN|FINDINGS)\*\*
   ^<!-- verify:v1 ([^>\n]*)-->$
   ```
 
-  Then split the captured text on spaces into pairs matching `^([a-z_]+)=(\S+)$`. Checking the pairs in code rather than with a repeated group keeps the match linear.
+  Then trim the captured text and split it on spaces into pairs matching `^([a-z_]+)=(\S+)$`. Checking the pairs in code rather than with a repeated group keeps the match linear.
 
 - Lines 3 to 5 are the counts, one per line, for people. The first counts unresolved blocking findings, new or outstanding from an earlier verify.
 - After a blank line, so it stands apart from the counts, **Action items to merge** lists every gate still open at this head, whoever owns it, one list item per gate:
@@ -144,7 +144,7 @@ Give each inline comment `path`, `line` and `side: RIGHT` (`side: LEFT` for a de
 
   Check them at posting time (`gh pr view <n> --json reviewDecision,reviews,mergeable,statusCheckRollup`, `gt parent`). Give each one's state in a few words, such as "CI: 2 of 9 required checks pending". Write "nothing this verifier can see" on that line only when none is open. The marker's `waiting_on` names the same gates from this fixed list: `findings`, `comments`, `daniel-approval`, `adr-approval`, `ci`, `conflict`, `parent`, `hold`, or `none`.
 
-**Length.** In the review body, everything outside the `<details>` blocks stays under about 25 lines and 2,000 characters, however many findings there are. Nobody should have to scroll past a review to reach the next comment. When the visible part runs over, shorten the sentences or move the text into a `<details>` block; never drop a finding or a gate to make it fit. Keep each inline comment under about 8 lines.
+**Length.** In the review body, the rendered text outside the `<details>` blocks stays under about 25 lines and 2,000 characters, however many findings there are. The hidden marker and link URLs don't count. Nobody should have to scroll past a review to reach the next comment. When the visible part runs over, shorten the sentences or move the text into a `<details>` block; never drop a finding or a gate to make it fit. Keep each inline comment under about 8 lines.
 
 **Sections.** Keep the order. Omit a section that would be empty, except Findings ("None." when there are none) and Earlier comments on a re-verify. Omit **Focus** when there was none.
 
@@ -172,10 +172,10 @@ Give each inline comment `path`, `line` and `side: RIGHT` (`side: LEFT` for a de
   - It never opens a second thread for the same finding.
 - **Daniel** can resolve any thread in the UI.
 - **Agents** resolve threads with GraphQL `resolveReviewThread` and read them with `reviewThreads { isResolved isOutdated comments }`.
-- A blocking finding counts as resolved only when its thread is resolved by the verifier or Daniel.
+- A blocking finding counts as resolved only when Daniel resolved its thread, or the thread holds the verifier's "Confirmed at `<head>`" reply. Agents all resolve as `dgc-agent[bot]`, so who resolved a thread can't tell them apart.
 - A blocking finding with no thread is settled in the record instead. A later verify or delta check by the verifier marks it **Fixed** or **Rebutted** in its Earlier comments table, or Daniel accepts it in a PR comment.
 
-**Superseded records.** One review is current per PR. After submitting a new review, the verifier hides its own earlier verify reviews and verify comments on that PR as outdated: GraphQL `minimizeComment` with `classifier: OUTDATED` (it accepts reviews as well as comments), through the `dgc-agent` app. Their text stays and the API still returns them, so the PR queue and the history are unaffected. Their inline threads stay too, and are settled one by one as above. Never hide anything by anyone else, and never edit an earlier record.
+**Superseded records.** Each verifier has one current review on a PR. After submitting a new review, the verifier hides the earlier verify reviews and verify comments on that PR that it supersedes: those for an older head, or for the same head from the same `reviewer` and `session`. Agents share one identity, so never hide another verifier's review at the current head; a PR with two verifiers keeps one current review from each. Hide them as outdated through GraphQL `minimizeComment` (`classifier: OUTDATED`; it accepts reviews as well as comments), using the `dgc-agent` app. Their text stays and the API still returns them, so the PR queue and the history are unaffected. Their inline threads stay too, and are settled one by one as above. Never hide anything a person or another bot wrote, and never edit an earlier record.
 
 **Public repositories:** write `session=-` and leave the session out of the reviewer line. Leave out Linear keys and the names of private projects (see the global rules). On private repositories, include the session ID.
 
@@ -217,7 +217,7 @@ Before changing the status, confirm the live PR is still a draft, the evidence a
 
 ## Merging after Daniel’s GitHub approval
 
-In Daniel’s repositories, including Festival, the agent responsible for merging uses the verified `dgc-agent[bot]` GitHub App to merge an open, non-draft, App-authored PR as soon as Daniel’s effective GitHub approval covers the change and the gates below pass. His approval is the go-ahead to merge. Verify the repository owner, PR author and App identity. Repository rules, role restrictions, required independent reviews, design approvals and explicit holds still apply.
+In Daniel’s repositories, the agent responsible for merging uses the verified `dgc-agent[bot]` GitHub App to merge an open, non-draft, App-authored PR as soon as Daniel’s effective GitHub approval covers the change and the gates below pass. His approval is the go-ahead to merge. Verify the repository owner, PR author and App identity. Repository rules, role restrictions, required independent reviews, design approvals and explicit holds still apply.
 
 1. Verify Daniel’s GitHub account and his effective, undismissed approval. Identify the exact commit he reviewed. A review written by an agent through his account does not qualify. Compare the reviewed commit and base with what would ship now, including the effects of base updates. Decide whether the approval still covers it under "When an approval carries over" below. If the approval, its coverage, or CI evidence cannot be established, hold the merge.
 2. When Daniel’s approval or re-approval is the only remaining gate, notify him immediately on GitHub. First check the live head, effective reviews, outstanding reviewer requests and existing approval mentions for that head. If notification is still needed, use the verified App to request review from `DanielGarcia-Carrillo`. If a review request is unavailable, leave one concise PR comment mentioning `@DanielGarcia-Carrillo` and naming what needs approval. For a material change, explain what changed since his last approval in the PR description or the fallback comment and wait for his renewed approval. Verify the request or comment on GitHub. An existing effective approval, outstanding request or relevant mention already covers that head. Let CI and other owners finish their work before prompting him.
