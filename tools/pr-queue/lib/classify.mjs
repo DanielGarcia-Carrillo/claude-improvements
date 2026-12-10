@@ -80,9 +80,11 @@ const unquoted = (text) =>
     .split('\n')
     .filter((l) => !/^[ \t]*>/.test(l))
     .join('\n')
-// Only an explicit agent marker (footer, trailer or verifier header), without the report
-// heuristic: every carry-over record cites commits, so that heuristic would accept any of them.
-const hasAgentMarker = (body) => AGENT_TEXT.test(unquoted(body))
+// Only the agent footer or a model trailer. Not the report heuristic (every carry-over record
+// cites commits, so it would accept any of them), and not a verifier header.
+const AGENT_FOOTER =
+  /🤖 Generated with|Generated (?:with|by) \[?(?:Claude|Codex)|Co-Authored-By: (?:Claude|Codex|GPT)/im
+const hasAgentMarker = (body) => AGENT_FOOTER.test(unquoted(body))
 export const isAgentText = (body) => {
   const b = unquoted(body)
   return AGENT_TEXT.test(b) || looksLikeReport(b)
@@ -152,7 +154,7 @@ export function reviewState(pr, ctx) {
 
   const prVerdicts = []
   for (const c of [...(pr.comments || []), ...(pr.reviews || [])])
-    for (const v of parseVerdicts(c.body)) prVerdicts.push({ ...v, source: 'pr' })
+    for (const v of parseVerdicts(c.body)) prVerdicts.push({ ...v, source: 'pr', at: c.at || null })
   const linearVerdicts = []
   for (const link of pr.links || [])
     for (const body of ctx.issues?.get(link)?.comments || [])
@@ -163,7 +165,12 @@ export function reviewState(pr, ctx) {
   const atHead = [...prVerdicts, ...linearVerdicts].filter((v) => shaMatches(v.head || v.sha, head))
   const verdictAtHead = atHead.some((v) => v.verdict === 'CLEAN') ? 'CLEAN' : atHead.length ? 'FINDINGS' : null
   // The details shown come from the newest marker on a verdict that agrees with verdictAtHead.
-  const marked = atHead.filter((v) => v.verdict === verdictAtHead && v.head).at(-1)
+  // PR comments and reviews carry their posting time; Linear comments don't, so they rank first
+  // and any timed PR-side marker wins over them.
+  const marked = atHead
+    .filter((v) => v.verdict === verdictAtHead && v.head)
+    .toSorted((a, b) => String(a.at || '').localeCompare(String(b.at || '')))
+    .at(-1)
   const verdictDetail = marked
     ? {
         blocking: marked.blocking,

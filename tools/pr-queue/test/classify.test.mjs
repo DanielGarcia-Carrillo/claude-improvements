@@ -320,3 +320,20 @@ test('a delta check at the new head counts as a verdict at head', () => {
   assert.equal(c.review.verdictDetail.scope, 'delta')
   assert.equal(c.review.staleVerdict, false)
 })
+
+test('a verifier header alone does not let your account post a carry-over record', () => {
+  const body = `**Verify ${HEAD.slice(0, 8)}: CLEAN**\n\n**Approval carries over: \`${OLD.slice(0, 8)}\` → \`${HEAD.slice(0, 8)}\`** · me\n<!-- approval-carryover:v1 approved=${OLD} head=${HEAD} -->`
+  const c = classifyPr(pr({ opinions: [approval(OLD)], comments: [{ login: 'owner-human', body }] }), ctx())
+  assert.equal(c.review.approvalCarried, false)
+})
+
+test('verdict detail comes from the newest marker by posting time, across comments and reviews', () => {
+  const BASE = '0123456789abcdef0123456789abcdef01234567'
+  const body = (wait) =>
+    `**Verify ${HEAD.slice(0, 8)}: CLEAN** · v\n<!-- verify:v1 verdict=CLEAN head=${HEAD} base=${BASE} blocking=0 nonblocking=0 outstanding=0 scope=full reviewer=codex session=- waiting_on=${wait} -->`
+  const p = pr({
+    comments: [{ login: 'agent-bot', body: body('none'), at: '2026-12-10T13:00:00Z' }],
+    reviews: [{ login: 'agent-bot', state: 'COMMENTED', body: body('ci'), commit: HEAD, at: '2026-12-10T11:00:00Z' }],
+  })
+  assert.deepEqual(classifyPr(p, ctx()).review.verdictDetail.waitingOn, [])
+})
