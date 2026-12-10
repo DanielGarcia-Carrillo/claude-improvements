@@ -38,7 +38,7 @@ every handoff and never hand off red.
 - **PRs**: one independently reviewable outcome, which can cover several
   issues. Put the primary issue key in the title. Link each covered issue in
   the body using a `Linear:` line or GitHub issue references such as
-  `Closes #n`. Describe what landed for each issue and how it was verified.
+  `Refs #n` or `Part of #n`, never a closing keyword. Describe what landed for each issue and how it was verified.
   For a visible change, include a representative screenshot
   ([template](.github/pull_request_template.md)).
   Open as draft. <Who may push, mark ready and merge.>
