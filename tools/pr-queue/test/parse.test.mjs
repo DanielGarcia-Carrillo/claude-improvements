@@ -68,6 +68,23 @@ test('pull URLs become lowercase PR keys', () => {
   assert.equal(prKeyFromUrl('https://github.com/me/app/issues/12'), null)
 })
 
+test('Markdown link labels: backslash-escaped brackets are literal text', () => {
+  const self = { owner: 'o', repo: 'r', number: 9 }
+  assert.deepEqual(
+    parseGithubRefs('[release #12 \\[details](https://example.com) and #3', self).map((r) => r.number),
+    [3],
+  )
+  assert.deepEqual(
+    parseGithubRefs('[a #12 \\](https://example.com) b](https://example.com) and #3', self).map((r) => r.number),
+    [3],
+  )
+  // An escaped backslash leaves the bracket after it live.
+  assert.deepEqual(
+    parseGithubRefs('\\[#4 \\\\[#12](https://example.com) and #3', self).map((r) => r.number),
+    [4, 3],
+  )
+})
+
 test('reference parsing stays fast on adversarial bodies', () => {
   for (const body of ['['.repeat(50_000), '<a '.repeat(50_000), 'a/'.repeat(50_000) + '#1']) {
     const t = Date.now()
@@ -94,6 +111,7 @@ test('Markdown link labels are dropped however long they are', () => {
   )
   const t = Date.now()
   parseGithubRefs('](http://x'.repeat(30_000), self)
+  parseGithubRefs(`${'\\'.repeat(50_000)}[${'\\['.repeat(30_000)}](http://x)`, self)
   parseGithubRefs(`[a](http://${'y'.repeat(100_000)}`, self)
   assert.ok(Date.now() - t < 500)
 })
