@@ -151,6 +151,7 @@ Give each inline comment `path`, `line` and `side: RIGHT` (`side: LEFT` for a de
 - **Reviewer line:** one line for agent, model, scope, branch and base. Leave the account of what each commit changed for **What I read**.
 - **Findings:** use the severity policy and its `[severity] [blocking|nonblocking] path:line` format. In the body, every finding is one sentence of about 30 words at most; the reasoning lives in its inline comment. A finding outside every changed file (an unchanged file, the PR description, the whole design) has no thread, so its **Fails when** and **Fix** go in the details block under the list. **Fails when** and **Fix** are required for critical, high and medium findings, wherever they go.
 - **Earlier comments:** the **Outstanding** line counts what is still open. It links every unresolved review thread, the verifier's own and other reviewers' (CodeRabbit, Copilot, Daniel's line comments). The table holds only items that have no thread: Daniel's review summaries, PR comments, findings outside every changed file, and findings from before this format. Give each row one of:
+  - **Fixed**, with the commit, once a verifier confirmed it;
   - **Deferred**, with a link to the task created for it;
   - **Accepted as is** or **Rebutted**, with the reason that's justified;
   - **Answered**, saying how;
