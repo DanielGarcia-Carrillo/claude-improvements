@@ -2,7 +2,9 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import {
+  isVerifierConfirmation,
   parseApprovalCarryovers,
+  parseFindingMarker,
   parseGithubRefs,
   parseIssueKeys,
   parseVerdicts,
@@ -214,4 +216,38 @@ test('markers: long malformed input parses quickly (no catastrophic backtracking
   assert.deepEqual(parseVerdicts(`**Verify a1b2c3d4: CLEAN**\n<!-- verify:v1 head=${FULL} junk -->`), [
     { sha: 'a1b2c3d4', verdict: 'CLEAN', label: null },
   ])
+})
+
+test('verify-finding markers on inline findings', () => {
+  const inline = (rest) =>
+    `**[high] [blocking]** Breaks on empty input.\n<!-- verify-finding:v1 head=${HEAD} ${rest} -->\n\n**Fails when:** x.`
+  assert.deepEqual(parseFindingMarker(inline('n=2 severity=high blocking=true reviewer=codex session=-')), {
+    head: HEAD,
+    n: 2,
+    severity: 'high',
+    blocking: true,
+    reviewer: 'codex',
+  })
+  assert.equal(parseFindingMarker(inline('n=1 severity=low blocking=false')).blocking, false)
+  assert.equal(parseFindingMarker(inline('n=1 severity=low blocking=false')).reviewer, null)
+  for (const bad of [
+    'n=x severity=low blocking=false',
+    'n=1 severity=urgent blocking=false',
+    'n=1 severity=low blocking=yes',
+    'n=1 n=2 severity=low blocking=true',
+    'severity=low blocking=true',
+  ])
+    assert.equal(parseFindingMarker(inline(bad)), null, bad)
+  assert.equal(parseFindingMarker('<!-- verify-finding:v1 head=abc n=1 severity=low blocking=true -->'), null)
+  assert.equal(parseFindingMarker('**[high] [blocking]** no marker'), null)
+  assert.equal(parseFindingMarker(null), null)
+})
+
+test('a "Confirmed at" reply counts only with its verifier provenance line', () => {
+  const sub = '<sub>Codex verifier · re-verify `a1b2c3d4` of finding 2</sub>'
+  assert.equal(isVerifierConfirmation(`Confirmed at \`a1b2c3d4\`: the guard is in.\n\n${sub}`), true)
+  assert.equal(isVerifierConfirmation('Confirmed at `a1b2c3d4`: looks fine.'), false)
+  assert.equal(isVerifierConfirmation(`Fixed in \`a1b2c3d4\`.\n\n${sub}`), false)
+  assert.equal(isVerifierConfirmation('Confirmed at `a1b2c3d4`.\n<sub>Claude Code implementer</sub>'), false)
+  assert.equal(isVerifierConfirmation(undefined), false)
 })

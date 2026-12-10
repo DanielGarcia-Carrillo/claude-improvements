@@ -14,6 +14,7 @@ const PR_FIELDS = `
   latestOpinionatedReviews(first: 20) { nodes { state author { login } commit { oid } } }
   reviews(last: 30) { nodes { state body submittedAt isMinimized author { login } commit { oid } comments(first: 1) { nodes { body } } } }
   comments(last: 40) { nodes { body createdAt isMinimized author { login } } }
+  reviewThreads(last: 50) { nodes { isResolved resolvedBy { login } comments(first: 10) { nodes { body author { login } } } } }
   timelineItems(last: 1, itemTypes: [READY_FOR_REVIEW_EVENT]) { nodes { ... on ReadyForReviewEvent { createdAt } } }
   commits(last: 1) { nodes { commit { oid committedDate statusCheckRollup { contexts(first: 100) { nodes { __typename
     ... on CheckRun { name status conclusion startedAt checkSuite { workflowRun { databaseId createdAt workflow { databaseId name } } } }
@@ -173,6 +174,12 @@ export function normalizePr(raw, { now = Date.now(), ignoreChecks = [] } = {}) {
       login: c.author?.login,
       at: c.createdAt,
       ...(c.isMinimized ? { hidden: true } : {}),
+    })),
+    // Review threads, for verifier findings settled in their thread (resolved or confirmed).
+    threads: (raw.reviewThreads?.nodes || []).map((t) => ({
+      resolved: Boolean(t.isResolved),
+      resolvedBy: t.resolvedBy?.login || null,
+      comments: (t.comments?.nodes || []).map((c) => ({ body: c.body || '', login: c.author?.login })),
     })),
     headCommittedAt: raw.commits?.nodes?.[0]?.commit?.committedDate || null,
     ci: filterCi(ciStatus(raw, now), ignoreChecks, `${owner}/${repo}`),

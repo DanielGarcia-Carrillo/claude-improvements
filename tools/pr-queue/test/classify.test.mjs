@@ -354,3 +354,30 @@ test('a hidden (superseded) verdict does not count', () => {
   const only = classifyPr(pr({ comments: [hiddenClean] }), ctx())
   assert.equal(only.review.verdictAtHead, null)
 })
+
+test('verifier findings settled in their threads', () => {
+  const finding = (blocking, n) =>
+    `**[high] [${blocking ? 'blocking' : 'nonblocking'}]** x.\n<!-- verify-finding:v1 head=${HEAD} n=${n} severity=high blocking=${blocking} reviewer=codex session=- -->`
+  const confirmed = 'Confirmed at `a1b2c3d4`: fixed.\n\n<sub>Codex verifier · re-verify `a1b2c3d4` of finding 1</sub>'
+  const thread = (body, over = {}, replies = []) => ({
+    resolved: false,
+    resolvedBy: null,
+    comments: [{ body, login: 'agent-bot' }, ...replies.map((r) => ({ body: r, login: 'agent-bot' }))],
+    ...over,
+  })
+  const threads = [
+    thread(finding(true, 1), { resolved: true, resolvedBy: 'agent-bot' }, [confirmed]),
+    thread(finding(true, 2), { resolved: true, resolvedBy: 'owner-human' }),
+    thread(finding(true, 3), { resolved: true, resolvedBy: 'agent-bot' }),
+    thread(finding(true, 4)),
+    thread(finding(false, 5)),
+    thread(finding(false, 6), { resolved: true, resolvedBy: 'agent-bot' }),
+    thread('CodeRabbit: unrelated'),
+  ]
+  const c = classifyPr(pr({ threads }), ctx())
+  assert.deepEqual(c.review.verifierThreads, { blockingOpen: 2, blockingSettled: 2, nonblockingOpen: 1 })
+  assert.equal(classifyPr(pr({ threads: [thread('plain')] }), ctx()).review.verifierThreads, null)
+  assert.equal(classifyPr(pr(), ctx()).review.verifierThreads, null)
+  const noLogin = classifyPr(pr({ threads: [thread(finding(true, 1), { resolved: true })] }), ctx({ login: '' }))
+  assert.equal(noLogin.review.verifierThreads.blockingOpen, 1, 'a resolved thread with no known login stays open')
+})

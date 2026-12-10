@@ -1,7 +1,13 @@
 // Sorts each open PR into one bucket and gives it a rank. Pure: the inputs are the normalized
 // PR (see github.mjs) and a context of linked issues, snoozes and configuration.
 
-import { parseApprovalCarryovers, parseVerdicts, shaMatches } from './parse.mjs'
+import {
+  isVerifierConfirmation,
+  parseApprovalCarryovers,
+  parseFindingMarker,
+  parseVerdicts,
+  shaMatches,
+} from './parse.mjs'
 
 export const BUCKETS = [
   {
@@ -147,6 +153,31 @@ export function awaitingAgent(pr, ctx) {
   return mine && (!agent || mine > agent) ? mine : null
 }
 
+// Verifier findings settled in their threads (see "Threads" in the shared PR guide). A blocking
+// finding is settled when you resolved its thread or the verifier replied "Confirmed at" with its
+// provenance line; agents all resolve as the same bot, so their resolving alone doesn't count.
+// A nonblocking finding is settled once its thread is resolved. Null when no thread carries a
+// `verify-finding:v1` marker.
+export function verifierThreads(pr, me) {
+  const t = { blockingOpen: 0, blockingSettled: 0, nonblockingOpen: 0 }
+  let any = false
+  for (const thread of pr.threads || []) {
+    const [first, ...replies] = thread.comments || []
+    const finding = parseFindingMarker(first?.body)
+    if (!finding) continue
+    any = true
+    if (!finding.blocking) {
+      if (!thread.resolved) t.nonblockingOpen++
+      continue
+    }
+    const settled =
+      (thread.resolved && me && norm(thread.resolvedBy) === me) || replies.some((r) => isVerifierConfirmation(r.body))
+    if (settled) t.blockingSettled++
+    else t.blockingOpen++
+  }
+  return any ? t : null
+}
+
 export function reviewState(pr, ctx) {
   const me = norm(ctx.login)
   const head = pr.headSha
@@ -219,6 +250,7 @@ export function reviewState(pr, ctx) {
     verdictAtHead,
     verdictLabels: [...new Set(atHead.map((v) => v.label).filter(Boolean))],
     verdictDetail,
+    verifierThreads: verifierThreads(pr, me),
     staleVerdict,
     botReviewsAtHead,
     botSkipped,

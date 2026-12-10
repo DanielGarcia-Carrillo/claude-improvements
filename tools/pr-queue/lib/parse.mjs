@@ -111,6 +111,31 @@ export function parseApprovalCarryovers(text) {
   return out
 }
 
+// A verifier's inline finding carries a `verify-finding:v1` marker on its own line (see
+// "Verifier evidence comments" in the shared PR guide). Returns {head, n, severity, blocking,
+// reviewer}, or null when the comment has no marker or a malformed one.
+const FINDING = /^[ \t]*<!--[ \t]*verify-finding:v1[ \t]([^\n>]*)-->[ \t]*$/m
+const SEVERITIES = new Set(['critical', 'high', 'medium', 'low', 'nit'])
+
+export function parseFindingMarker(text) {
+  const m = FINDING.exec(String(text || ''))
+  const kv = m && markerPairs(m[1])
+  if (!kv) return null
+  const head = kv.get('head')?.toLowerCase()
+  const n = kv.get('n')
+  const severity = kv.get('severity')
+  const blocking = kv.get('blocking')
+  if (!/^[0-9a-f]{40}$/.test(head || '') || !COUNT.test(n || '')) return null
+  if (!SEVERITIES.has(severity) || (blocking !== 'true' && blocking !== 'false')) return null
+  return { head, n: Number(n), severity, blocking: blocking === 'true', reviewer: kv.get('reviewer') ?? null }
+}
+
+// A verifier's "Confirmed at `<sha>`" reply settles a finding's thread only with its provenance
+// line, `<sub>… verifier · re-verify `<sha>` of finding <n> …</sub>`.
+export const isVerifierConfirmation = (text) =>
+  /^Confirmed at `[0-9a-f]{7,40}`/.test(String(text || '').trimStart()) &&
+  /<sub>[^<\n]*\bverifier\b[^<\n]*\bre-verify\b[^<\n]*<\/sub>/i.test(String(text))
+
 // True when a (possibly abbreviated) sha names the given full head sha.
 export const shaMatches = (sha, head) => Boolean(sha && head && head.toLowerCase().startsWith(sha.toLowerCase()))
 

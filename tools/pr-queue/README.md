@@ -104,6 +104,14 @@ before merge (`waiting_on`). A delta check (`scope=delta`) at the new head count
 other verdict and is labeled "delta check". Verdicts without a marker, or with a malformed one
 or one that disagrees with its verdict line, count as before, with no counts shown.
 
+**Verifier threads:** a verifier's inline findings carry a hidden `verify-finding:v1` marker.
+The review column counts them from the PR's review threads: blocking findings still open,
+blocking findings settled in their thread, and nonblocking findings still open. A blocking
+finding is settled when you resolved its thread, or when the verifier replied "Confirmed at"
+with its `<sub>` provenance line; a thread an agent resolved without that reply stays open,
+since all agents resolve as the same bot. These counts are shown for information only: the
+verdict still comes from the newest verify review at the head.
+
 **Approval carry-over:** when your approval covers a later head because the new commits only
 address your feedback, an agent records it in a PR comment that starts with
 `**Approval carries over: `<approved>`→`<head>`**` and, on the next line,

@@ -151,6 +151,38 @@ test('normalizePr flattens the GraphQL shape', () => {
     { now: NOW },
   )
   assert.equal(hidden.reviews[0].hidden, true, 'a minimized review is marked hidden')
+  const threaded = normalizePr(
+    rawPr(9, {
+      reviewThreads: {
+        nodes: [
+          {
+            isResolved: true,
+            resolvedBy: { login: 'owner-human' },
+            comments: {
+              nodes: [
+                { body: 'f', author: { login: 'agent' } },
+                { body: null, author: null },
+              ],
+            },
+          },
+          { isResolved: false, resolvedBy: null, comments: null },
+        ],
+      },
+    }),
+    { now: NOW },
+  )
+  assert.deepEqual(threaded.threads, [
+    {
+      resolved: true,
+      resolvedBy: 'owner-human',
+      comments: [
+        { body: 'f', login: 'agent' },
+        { body: '', login: undefined },
+      ],
+    },
+    { resolved: false, resolvedBy: null, comments: [] },
+  ])
+  assert.deepEqual(normalizePr(rawPr(10), { now: NOW }).threads, [])
   assert.equal(hidden.comments[0].hidden, true, 'a minimized comment is marked hidden')
   assert.equal(pr.headCommittedAt, '2026-12-01T23:00:00Z')
   assert.deepEqual(pr.ci, { status: 'none', failing: [] })

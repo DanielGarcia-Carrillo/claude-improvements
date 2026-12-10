@@ -167,6 +167,15 @@ function reviewCell(p) {
     if (counts.length) out.push(h('div', { class: 'sub' }, counts.join(' · ')))
     if (d.waitingOn?.length) out.push(h('div', { class: 'sub' }, `left: ${d.waitingOn.join(', ')}`))
   }
+  const t = r.verifierThreads
+  if (t) {
+    const parts = [
+      t.blockingOpen ? `${t.blockingOpen} blocking open` : null,
+      t.blockingSettled ? `${t.blockingSettled} blocking settled` : null,
+      t.nonblockingOpen ? `${t.nonblockingOpen} nonblocking open` : null,
+    ].filter(Boolean)
+    if (parts.length) out.push(h('div', { class: 'sub' }, `threads: ${parts.join(' · ')}`))
+  }
   for (const b of r.botReviewsAtHead)
     out.push(
       h(
