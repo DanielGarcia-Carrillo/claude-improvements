@@ -112,11 +112,13 @@ Run by this verifier in a detached worktree at `<short head>`.
 Each inline comment:
 
 ````markdown
-**[<severity>] [blocking|nonblocking]** Verify `<short-sha>`, finding <n>: <what is wrong, one sentence>.
+**[<severity>] [blocking|nonblocking]** <what is wrong, one sentence>.
+<!-- verify-finding:v1 head=<full head sha> n=<n> severity=<severity> blocking=<true|false> reviewer=<claude-code|codex> session=<session id, or - on public repos> -->
 
 **Fails when:** <concrete scenario>.
 **Fix:** <suggested fix>. <For a small change to the commented lines, add a ```suggestion block so it can be applied from the UI.>
 
+<sub><Claude Code|Codex> verifier · verify `<short-sha>`, finding <n> · session `<id>`</sub>
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 ````
 
@@ -177,9 +179,20 @@ Give each inline comment `path`, `line` and `side: RIGHT` (`side: LEFT` for a de
 
 **Superseded records.** Each verifier has one current review on a PR. After submitting a new review, the verifier hides the earlier verify reviews and verify comments on that PR that it supersedes: those for an older head, or for the same head from the same `reviewer` and `session`. Agents share one identity, so never hide another verifier's review at the current head; a PR with two verifiers keeps one current review from each. Hide them as outdated through GraphQL `minimizeComment` (`classifier: OUTDATED`; it accepts reviews as well as comments), using the `dgc-agent` app. Their text stays and the API still returns them, so the PR queue and the history are unaffected. Their inline threads stay too, and are settled one by one as above. Never hide anything a person or another bot wrote, and never edit an earlier record.
 
-**Public repositories:** write `session=-` and leave the session out of the reviewer line. Leave out Linear keys and the names of private projects (see the global rules). On private repositories, include the session ID.
+**Public repositories:** write `session=-` in both markers, and leave the session out of the reviewer line and the `<sub>` provenance lines. Leave out Linear keys and the names of private projects (see the global rules). On private repositories, include the session ID.
 
-**Footer:** end the review body and each inline comment with the agent's line: `🤖 Generated with [Claude Code](https://claude.com/claude-code)` or `🤖 Generated with [Codex](https://openai.com/codex)`.
+**Provenance.** Every inline comment and every verifier reply in a thread says who wrote it, because all agents post as `dgc-agent[bot]`. Use the `<sub>` line: persona, the verify and finding it belongs to, and the session. On public repositories leave out the session there too. An inline comment also carries the hidden `verify-finding:v1` marker, so a re-verify can find its own threads and tell them from an implementer's. A verifier's reply looks like this:
+
+```markdown
+Confirmed at `<head>`: <what was checked, one sentence>.
+
+<sub><Claude Code|Codex> verifier · re-verify `<short-sha>` of finding <n> · session `<id>`</sub>
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+```
+
+A blocking thread counts as settled by the verifier only when its "Confirmed at" reply carries this provenance line.
+
+**Footer:** end the review body, each inline comment and each reply with the agent's line: `🤖 Generated with [Claude Code](https://claude.com/claude-code)` or `🤖 Generated with [Codex](https://openai.com/codex)`.
 
 ### Linear verdict
 
