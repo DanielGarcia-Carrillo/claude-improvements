@@ -108,10 +108,11 @@ or one that disagrees with its verdict line, count as before, with no counts sho
 The review column counts them from the PR's review threads: blocking findings still open,
 blocking findings settled in their thread, and nonblocking findings still open. A blocking
 finding is settled when you resolved its thread, or when the verifier (the PR's bot author or a
-login in `agentLogins`) replied "Confirmed at" with its `<sub>` provenance line; a thread an agent resolved without that reply stays open,
-since all agents resolve as the same bot. A blocking finding that isn't settled keeps the PR in
-"Needs fixes", even when the newest verdict is CLEAN. The verdict itself still comes from the
-newest verify review at the head.
+login in `agentLogins`) replied "Confirmed at" with its `<sub>` provenance line. A thread an
+agent resolved without that reply stays open, since all agents resolve as the same bot. A
+blocking finding that isn't settled keeps the PR in "Needs fixes", even when the verdict at the
+head is CLEAN. The verdict itself still comes from the verify reviews at the head, where any
+CLEAN wins over FINDINGS.
 
 **Approval carry-over:** when your approval covers a later head because the new commits only
 address your feedback, an agent records it in a PR comment that starts with
