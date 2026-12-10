@@ -16,6 +16,11 @@ export const BUCKETS = [
     hint: 'Your review or approval is requested, your approval went stale, or a reviewed PR on your account needs your go.',
   },
   {
+    id: 'stalled',
+    title: 'Stalled',
+    hint: "You approved the current commit, an independent review of it is clean, CI has finished without failures and there's no conflict, yet it isn't merged. Nothing the queue can see is holding it.",
+  },
+  {
     id: 'needsFix',
     title: 'Needs fixes (agents)',
     hint: "A verifier found issues, CI fails, there's a conflict, or you requested changes. The author's agent acts next.",
@@ -311,6 +316,17 @@ export function classifyPr(pr, ctx) {
   } else if (!r.reviewedAtHead) {
     bucket = 'needsReview'
     reasons.push(r.staleVerdict ? 'verified at an older commit only' : 'no independent review at head')
+  } else if (r.approvedAtHead && !r.awaitingAgent && pr.ci?.status !== 'pending') {
+    // Approved, reviewed, green and conflict-free at the head, and nobody owes anyone a reply:
+    // only a merge (or marking the draft ready) is left, and the queue can't see why it hasn't happened.
+    bucket = ctx.snoozes?.[pr.key] === pr.headSha ? 'snoozed' : 'stalled'
+    reasons.push(
+      pr.isDraft
+        ? 'approved and reviewed at head, but still a draft'
+        : 'approved, reviewed and green at head; not merged',
+    )
+    const idle = idleFor(lastActivity(pr), ctx.now ?? Date.now())
+    if (idle) reasons.push(`no activity for ${idle}`)
   } else {
     bucket = 'waiting'
     if (r.awaitingAgent) reasons.push('your comment awaits a reply')
@@ -328,6 +344,21 @@ export function classifyPr(pr, ctx) {
   }
   const rank = rankFor(pr, ctx)
   return { bucket, reasons, badges, rank, priority: RANK_LABELS[rank], own, review: r }
+}
+
+// "3d", "5h" or "under an hour" since `since`, or null without a time.
+export function idleFor(since, now) {
+  if (!since) return null
+  const h = Math.floor((now - Date.parse(since)) / 3_600_000)
+  if (!(h >= 1)) return 'under an hour'
+  return h < 48 ? `${h}h` : `${Math.floor(h / 24)}d`
+}
+
+// The newest thing that happened on a PR: its head commit, a comment or a review.
+export function lastActivity(pr) {
+  let last = pr.headCommittedAt || null
+  for (const c of [...(pr.comments || []), ...(pr.reviews || [])]) if (c.at && (!last || c.at > last)) last = c.at
+  return last
 }
 
 // Default order: priority rank, then oldest first.

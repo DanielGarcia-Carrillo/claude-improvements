@@ -19,7 +19,7 @@ test('a requested review is yours until you approve at head', () => {
   const p = pr({ requested: ['owner-human'], comments: [verify(HEAD, 'CLEAN')] })
   assert.equal(classifyPr(p, ctx()).bucket, 'needsYou')
   const approved = classifyPr({ ...p, opinions: [approval(HEAD)] }, ctx())
-  assert.equal(approved.bucket, 'waiting')
+  assert.equal(approved.bucket, 'stalled')
   assert.ok(approved.review.approvedAtHead)
 })
 
@@ -214,7 +214,7 @@ test('approvals, quoted footers and upstream maintainers in the reply rule', asy
   })
   const c = classifyPr(approved, ctx())
   assert.equal(c.review.awaitingAgent, null)
-  assert.equal(c.bucket, 'waiting')
+  assert.equal(c.bucket, 'stalled')
   // An agent's approving review answers your question like any other reply.
   const q = { login: 'owner-human', body: 'Why?', at: '2026-12-03T12:00:00Z' }
   const agentApproval = { login: 'agent-bot', state: 'APPROVED', body: '', commit: HEAD, at: '2026-12-03T13:00:00Z' }
@@ -286,7 +286,8 @@ test('an approval carry-over record to the current head counts as approved at he
   assert.ok(c.badges.includes('approval carried over'))
   assert.ok(!c.badges.includes('approval stale'))
   assert.ok(!c.reasons.some((r) => /re-approve/.test(r)))
-  assert.equal(c.bucket, 'waiting')
+  // Approved (carried over), verified CLEAN and green at head: only the merge is left.
+  assert.equal(c.bucket, 'stalled')
   // Agent text from your own account counts; your plain comment and other people's don't.
   const mineAgent = classifyPr(pr({ ...base, comments: [carry(OLD, HEAD, 'owner-human')] }), ctx())
   assert.equal(mineAgent.review.approvalCarried, true)
@@ -393,4 +394,48 @@ test('verifier findings settled in their threads', () => {
   const stranger = thread(finding(true, 1))
   stranger.comments.push({ body: confirmed, login: 'someone-else' })
   assert.equal(classifyPr(pr({ ...clean, threads: [stranger] }), ctx()).bucket, 'needsFix')
+})
+
+test('approved, reviewed and green at head but not merged is stalled', async () => {
+  const { idleFor, lastActivity } = await import('../lib/classify.mjs')
+  const now = Date.parse('2026-12-10T12:00:00Z')
+  const base = {
+    opinions: [approval(HEAD)],
+    headCommittedAt: '2026-12-05T10:00:00Z',
+    comments: [{ ...verify(HEAD, 'CLEAN'), at: '2026-12-06T09:00:00Z' }],
+  }
+  const c = classifyPr(pr(base), ctx({ now }))
+  assert.equal(c.bucket, 'stalled')
+  assert.deepEqual(c.reasons, ['approved, reviewed and green at head; not merged', 'no activity for 4d'])
+  // A CodeRabbit review counts as the independent review, and no CI at all counts as finished.
+  const bot = { login: 'coderabbitai', state: 'COMMENTED', body: '', commit: HEAD, at: '2026-12-10T10:00:00Z' }
+  const viaBot = classifyPr(
+    pr({ ...base, comments: [], reviews: [bot], ci: { status: 'none', failing: [] } }),
+    ctx({ now }),
+  )
+  assert.equal(viaBot.bucket, 'stalled')
+  assert.ok(viaBot.reasons.includes('no activity for 2h'))
+  // An approved, reviewed draft is stuck too: only marking it ready is left.
+  assert.deepEqual(
+    classifyPr(pr({ ...base, isDraft: true }), ctx({ now })).reasons[0],
+    'approved and reviewed at head, but still a draft',
+  )
+
+  // Not stalled: CI still running, approval on an older commit, findings, a conflict, or no review.
+  assert.equal(classifyPr(pr({ ...base, ci: { status: 'pending', failing: [] } }), ctx({ now })).bucket, 'waiting')
+  assert.notEqual(classifyPr(pr({ ...base, opinions: [approval(OLD)] }), ctx({ now })).bucket, 'stalled')
+  assert.equal(classifyPr(pr({ ...base, comments: [verify(HEAD, 'FINDINGS')] }), ctx({ now })).bucket, 'needsFix')
+  assert.equal(classifyPr(pr({ ...base, mergeable: 'CONFLICTING' }), ctx({ now })).bucket, 'needsFix')
+  assert.equal(classifyPr(pr({ ...base, comments: [] }), ctx({ now })).bucket, 'needsReview')
+  // Snoozing hides it until the next commit.
+  const p = pr(base)
+  assert.equal(classifyPr(p, ctx({ now, snoozes: { [p.key]: HEAD } })).bucket, 'snoozed')
+
+  assert.equal(idleFor(null, now), null)
+  assert.equal(idleFor('2026-12-10T11:30:00Z', now), 'under an hour')
+  assert.equal(idleFor('2026-12-08T13:00:00Z', now), '47h')
+  assert.equal(
+    lastActivity({ headCommittedAt: null, comments: [{ at: '2026-12-01T00:00:00Z' }, {}], reviews: [] }),
+    '2026-12-01T00:00:00Z',
+  )
 })

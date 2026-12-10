@@ -58,6 +58,7 @@ export function assemble({ cfg, prs, linearIssues, refs, sessions, snoozes = {},
       priorityLabels: cfg.priorityLabels,
       issues,
       snoozes,
+      now,
     })
     return {
       key: pr.key,
