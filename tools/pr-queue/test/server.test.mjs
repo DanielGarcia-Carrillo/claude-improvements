@@ -103,6 +103,26 @@ test('snoozes are validated and written to the state folder', async () => {
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(stateDir, 'snoozed.json'), 'utf8')), {})
 })
 
+test('a snoozed.json that does not parse is moved aside on the next snooze', async () => {
+  const file = path.join(stateDir, 'snoozed.json')
+  fs.writeFileSync(file, '{ not json')
+  const post = (body) => request('POST', '/api/snooze', { headers: { 'x-pr-queue': '1' }, body })
+  assert.equal((await post(JSON.stringify({ key: 'o/r#2', headSha: 'def' }))).status, 200)
+  assert.equal(fs.readFileSync(`${file}.bad`, 'utf8'), '{ not json')
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { 'o/r#2': 'def' })
+  fs.rmSync(file)
+  // A missing file is no snoozes, not an error.
+  assert.equal((await post(JSON.stringify({ key: 'o/r#3', headSha: 'abc' }))).status, 200)
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { 'o/r#3': 'abc' })
+})
+
+test('a body over the limit gets a 413 and the connection closes', async () => {
+  const r = await request('POST', '/api/snooze', { headers: { 'x-pr-queue': '1' }, body: 'x'.repeat(20_000) })
+  assert.equal(r.status, 413)
+  assert.equal(r.headers.connection, 'close')
+  assert.match(r.text, /over 10000 bytes/)
+})
+
 test('unknown paths and unparsable targets', async () => {
   assert.equal((await request('GET', '/nope')).status, 404)
   assert.equal((await request('GET', '//[')).status, 400)

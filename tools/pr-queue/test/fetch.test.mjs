@@ -1,11 +1,14 @@
 // The network layer with fake GitHub and Linear clients. Names and numbers are made up.
 
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { test } from 'node:test'
 
 import { fetchInputs } from '../lib/build.mjs'
 import { ciStatus } from '../lib/ci.mjs'
-import { filterCi, mapLimit, normalizePr, resolveRefs, searchPrs } from '../lib/github.mjs'
+import { filterCi, makeGh, mapLimit, normalizePr, resolveRefs, searchPrs } from '../lib/github.mjs'
 import { fetchLinear, makeLinear } from '../lib/linear.mjs'
 
 const NOW = Date.parse('2026-12-09T12:00:00Z')
@@ -277,6 +280,49 @@ test('makeLinear sends the key and surfaces errors', async () => {
   await assert.rejects(makeLinear('k', reply(200, { errors: [{ message: 'bad field' }] }))('{}'), /Linear: "bad field"/)
   const notJson = async () => ({ ok: false, status: 502, json: async () => Promise.reject(new Error('html')) })
   await assert.rejects(makeLinear('k', notJson)('{}'), /Linear HTTP 502/)
+})
+
+test('fetchLinear retries a batch key by key when one key makes Linear answer data: null', async () => {
+  const queries = []
+  // The real API's shape: one unresolved key nulls the whole response and adds an error.
+  const fakeFetch = async (_url, init) => {
+    const { query } = JSON.parse(init.body)
+    queries.push(query)
+    if (query.includes('issues(')) return reply({ data: { issues: { pageInfo: { hasNextPage: false }, nodes: [] } } })
+    if (query.includes('"ABC-404"'))
+      return reply({ data: null, errors: [{ message: 'Entity not found: Issue', path: ['i1'] }] })
+    const data = {}
+    for (const [, alias, key] of query.matchAll(/(i\d+): issue\(id: "([^"]+)"\)/g)) data[alias] = linIssue(key)
+    return reply({ data })
+  }
+  const reply = (json) => ({ ok: true, status: 200, json: async () => json })
+  const out = await fetchLinear(makeLinear('k', fakeFetch), ['ABC'], ['ABC-1', 'ABC-404', 'ABC-2'])
+  assert.deepEqual([...out.keys()].toSorted(), ['ABC-1', 'ABC-2'])
+  // The open pages, the failed batch, then one request per key.
+  assert.equal(queries.length, 5)
+})
+
+test('fetchLinear leaves out a lone key that fails, without a retry', async () => {
+  let detailCalls = 0
+  const linear = async (query) => {
+    if (query.includes('issues(')) return { data: { issues: { pageInfo: { hasNextPage: false }, nodes: [] } } }
+    detailCalls++
+    throw new Error('Linear: "Entity not found"')
+  }
+  assert.equal((await fetchLinear(linear, ['ABC'], ['ABC-404'])).size, 0)
+  assert.equal(detailCalls, 1)
+})
+
+test('makeGh reports a gh that exits without reading its input, instead of crashing', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-queue-gh-'))
+  try {
+    const ghPath = path.join(dir, 'gh')
+    fs.writeFileSync(ghPath, `#!${process.execPath}\nprocess.exit(3)\n`, { mode: 0o755 })
+    // Far more than a pipe buffer, so the write is still going when gh is gone.
+    await assert.rejects(makeGh({ ghPath, ghEnv: {} })('x'.repeat(4 * 1024 * 1024)), /gh exited 3/)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 const linIssue = (id, over = {}) => ({

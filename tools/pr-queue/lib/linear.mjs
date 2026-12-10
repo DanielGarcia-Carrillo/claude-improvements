@@ -90,20 +90,26 @@ export async function fetchLinear(linear, teams, keys, prKeys = []) {
     }
     return found
   }
+  const fetchBatch = async (batch) => {
+    const q = `{ ${batch.map((k, j) => `i${j}: issue(id: ${JSON.stringify(k)}) { ${DETAIL} }`).join('\n')} }`
+    const { data } = await linear(q)
+    return batch
+      .map((_, j) => data[`i${j}`])
+      .filter(Boolean)
+      .map(toIssue)
+  }
+  // Linear answers a query with `data: null` when one of its keys doesn't resolve (a typo, or an
+  // issue of another workspace), which would lose the whole batch. A failed batch is retried one
+  // key at a time, and a key that fails on its own is left out.
+  const one = (key) => fetchBatch([key]).catch(() => [])
   const details = async (wanted) => {
     const batches = Array.from({ length: Math.ceil(wanted.length / 10) }, (_, i) => wanted.slice(i * 10, i * 10 + 10))
-    return (
-      await Promise.all(
-        batches.map(async (batch) => {
-          const q = `{ ${batch.map((k, j) => `i${j}: issue(id: ${JSON.stringify(k)}) { ${DETAIL} }`).join('\n')} }`
-          const { data } = await linear(q)
-          return batch
-            .map((_, j) => data[`i${j}`])
-            .filter(Boolean)
-            .map(toIssue)
-        }),
-      )
-    ).flat()
+    const results = await Promise.all(
+      batches.map((batch) =>
+        fetchBatch(batch).catch(async () => (batch.length > 1 ? (await Promise.all(batch.map(one))).flat() : [])),
+      ),
+    )
+    return results.flat()
   }
   const named = [...new Set(keys)]
   const [open, detailed] = await Promise.all([openPages(), details(named)])

@@ -248,10 +248,10 @@ function row(p) {
         {
           type: 'button',
           title: p.bucket === 'snoozed' ? 'Show it again' : 'Hide until the PR gets a new commit',
-          onclick: async () => {
-            await post('/api/snooze', { key: p.key, headSha: p.bucket === 'snoozed' ? null : p.headSha })
-            void load() // load() catches and shows its own errors
-          },
+          onclick: () =>
+            act(p.bucket === 'snoozed' ? 'Unsnooze' : 'Snooze', () =>
+              post('/api/snooze', { key: p.key, headSha: p.bucket === 'snoozed' ? null : p.headSha }),
+            ),
         },
         p.bucket === 'snoozed' ? 'Unsnooze' : 'Snooze',
       )
@@ -729,11 +729,39 @@ function renderLegend() {
 }
 
 // ---------- shell ----------
-function renderAll() {
+// Errors of this page's own requests come first, then the server's refresh error and warnings.
+function renderNotices() {
   const d = state.data
-  if (!d) return
   const notices = []
-  if (d.lastError)
+  if (state.loadError)
+    notices.push(
+      h(
+        'div',
+        { class: 'notice bad' },
+        `Couldn't load the queue: ${state.loadError}.${d ? ' Showing the last data received.' : ''}`,
+      ),
+    )
+  if (state.actionError)
+    notices.push(
+      h(
+        'div',
+        { class: 'notice bad' },
+        state.actionError,
+        ' ',
+        h(
+          'button',
+          {
+            type: 'button',
+            onclick: () => {
+              state.actionError = null
+              renderNotices()
+            },
+          },
+          'Dismiss',
+        ),
+      ),
+    )
+  if (d?.lastError)
     notices.push(
       h(
         'div',
@@ -741,8 +769,26 @@ function renderAll() {
         `Refresh failed: ${d.lastError}. Showing data from ${d.lastSuccessAt ? new Date(d.lastSuccessAt).toLocaleString() : 'never'}.`,
       ),
     )
-  for (const w of d.snapshot?.warnings || []) notices.push(h('div', { class: 'notice' }, w))
+  for (const w of d?.snapshot?.warnings || []) notices.push(h('div', { class: 'notice' }, w))
   $('notices').replaceChildren(...notices)
+}
+
+// A button's request: a failure stays on the page until dismissed or the next action succeeds.
+async function act(what, request) {
+  try {
+    await request()
+    state.actionError = null
+  } catch (e) {
+    state.actionError = `${what} failed: ${e.message}`
+  }
+  renderNotices()
+  void load() // load() catches and shows its own errors
+}
+
+function renderAll() {
+  renderNotices()
+  const d = state.data
+  if (!d) return
   if (!d.snapshot) {
     $('queueView').replaceChildren(h('p', { class: 'empty' }, d.refreshing ? 'Loading…' : 'No data yet.'))
     return
@@ -926,13 +972,17 @@ const msFilter = multiSelect({
 async function load() {
   try {
     const res = await fetch('/api/queue')
+    // A failed request keeps the last good snapshot on the page.
+    if (!res.ok) throw new Error(`HTTP ${res.status} ${(await res.text()).slice(0, 200)}`.trim())
     state.data = await res.json()
+    state.loadError = null
     renderAll()
     // Check back soon while a refresh runs, instead of waiting for the next 30-second poll.
     clearTimeout(load.soon)
     if (state.data.refreshing) load.soon = setTimeout(load, 3000)
   } catch (e) {
-    $('notices').replaceChildren(h('div', { class: 'notice bad' }, `Server unreachable: ${e.message}`))
+    state.loadError = e.message
+    renderNotices()
   }
 }
 
@@ -1113,10 +1163,7 @@ function renderMilestones() {
 $('tabQueue').addEventListener('click', () => setView('queue'))
 $('tabGraph').addEventListener('click', () => setView('graph'))
 $('tabMilestones').addEventListener('click', () => setView('milestones'))
-$('refresh').addEventListener('click', async () => {
-  await post('/api/refresh')
-  void load()
-})
+$('refresh').addEventListener('click', () => act('Starting a refresh', () => post('/api/refresh')))
 for (const id of ['fAuthor', 'fDrafts', 'fInherit', 'fText', 'gYou', 'gArchived', 'mWithPrs', 'mBacklog'])
   $(id).addEventListener('input', renderView)
 renderLegend()

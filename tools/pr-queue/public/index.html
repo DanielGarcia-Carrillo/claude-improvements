@@ -198,14 +198,15 @@
         color: var(--muted);
         font-size: 12px;
       }
+      /* Opacity, not visibility, so the "only" buttons stay in the tab order and show on focus. */
       .ms-row button {
         font-size: 11px;
         padding: 0 6px;
-        visibility: hidden;
+        opacity: 0;
       }
       .ms-row:hover button,
-      .ms-row button:focus {
-        visibility: visible;
+      .ms-row:focus-within button {
+        opacity: 1;
       }
       .ms-pill {
         margin-left: 4px;
