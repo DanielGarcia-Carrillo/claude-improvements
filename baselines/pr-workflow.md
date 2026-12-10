@@ -10,7 +10,7 @@ To show screenshots, visual diffs or recordings in a PR description, comment or 
 
 ## Linking issues
 
-In public repositories the issues are GitHub issues, not Linear. A pull request references the issues it covers with `Refs #n` or `Part of #n`, plus one line on what it contributes. Never use GitHub closing keywords (`Fixes`, `Closes`, `Resolves` and their variants) in a PR body, title or commit message: a merge would close the issue without anyone checking it, and one PR often covers only part of an issue. Whether the issue is done is decided afterwards by an independent evaluator, following the shared issue-completion guide.
+In public repositories the issues are GitHub issues, not Linear. A pull request references the issues it covers with `Refs #n` or `Part of #n`, plus one line on what it contributes. Never use GitHub closing keywords (`Fixes`, `Closes`, `Resolves` and their variants) in a PR body, title or commit message: a merge would close the issue without anyone checking it, and one PR often covers only part of an issue. Whether the issue is done is decided afterwards by an independent evaluator, following the shared issue-completion guide, `~/.agents/guides/issue-completion.md`.
 
 ## Recording an independent review
 
@@ -24,6 +24,8 @@ A CLEAN verdict is for one commit. It carries over to a later head without a new
 - **Small requested fixes:** every change since the verified commit is a small fix that someone explicitly asked for on that PR. That covers Daniel's feedback, and a reviewer's nonblocking (medium, low or nit) suggestions. Each fix must be about the size the request implies, typically a few dozen lines, plus the call sites, tests and docs it forces. Nothing else may have changed. The exclusions in "When an approval carries over" apply here as well: no change to architecture or design, a public interface or contract, a stored format or baseline key, a dependency, security or permissions, CI or deployment, or data handling.
 
 For small requested fixes, a delta check replaces the full verify. An agent other than the fixes' author reviews only the diff from the verified commit to the head (`git diff <verified-sha> <head>`). That's the orchestrator or the original verifier; in a session with no orchestrator, a fresh session reviewing only the delta. The delta check confirms each change matches its request and nothing else changed. It also confirms the required local checks pass at the new head. It then posts its record in the verifier comment format below with `scope=delta`, at the new head. The Reviewed line names the CLEAN it carries over from, and Earlier comments maps each request to its commit. The verdict is CLEAN, or FINDINGS with the reason the carry-over fails.
+
+A pure rebase gets the same record. Whoever checks the range-diff posts it at the new head with `scope=delta`, and names the range-diff as what it reviewed, so the PR queue sees a verdict for that head.
 
 A fix for a blocking (critical or high) finding still needs that verifier, or a fresh one, to confirm the fix. The re-verify can be limited to the finding and the delta unless the fix grew beyond it. Anything larger, unrequested, or unclear gets a full verify at the new head.
 
@@ -118,7 +120,7 @@ Each inline comment:
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 ````
 
-Give each inline comment `path`, `line` and `side: RIGHT`, plus `start_line` for a range. GitHub rejects the whole review if any comment's line isn't part of the diff. If that happens, move that finding into the body's details block and submit again.
+Give each inline comment `path`, `line` and `side: RIGHT` (`side: LEFT` for a deleted line), plus `start_line` for a range. A finding in a changed file but outside its diff gets a file-level thread instead: after submitting the review, `POST /repos/<owner>/<repo>/pulls/<n>/comments` with `subject_type: file` and the same comment format. GitHub rejects the whole review if any comment's line isn't part of the diff. If that happens, make that finding a file-level thread and submit again.
 
 **The first two lines are the contract.**
 
@@ -147,8 +149,8 @@ Give each inline comment `path`, `line` and `side: RIGHT`, plus `start_line` for
 **Sections.** Keep the order. Omit a section that would be empty, except Findings ("None." when there are none) and Earlier comments on a re-verify. Omit **Focus** when there was none.
 
 - **Reviewer line:** one line for agent, model, scope, branch and base. Leave the account of what each commit changed for **What I read**.
-- **Findings:** use the severity policy and its `[severity] [blocking|nonblocking] path:line` format. In the body, every finding is one sentence of about 30 words at most; the reasoning lives in its inline comment. A finding that isn't on a changed line (an unchanged file, the PR description, the whole design) has its **Fails when** and **Fix** in the details block under the list instead. **Fails when** and **Fix** are required for critical, high and medium findings, wherever they go.
-- **Earlier comments:** the **Outstanding** line counts what is still open. It links every unresolved review thread, the verifier's own and other reviewers' (CodeRabbit, Copilot, Daniel's line comments). The table holds only items that have no thread: Daniel's review summaries, PR comments, and findings from before this format. Give each row one of:
+- **Findings:** use the severity policy and its `[severity] [blocking|nonblocking] path:line` format. In the body, every finding is one sentence of about 30 words at most; the reasoning lives in its inline comment. A finding outside every changed file (an unchanged file, the PR description, the whole design) has no thread, so its **Fails when** and **Fix** go in the details block under the list. **Fails when** and **Fix** are required for critical, high and medium findings, wherever they go.
+- **Earlier comments:** the **Outstanding** line counts what is still open. It links every unresolved review thread, the verifier's own and other reviewers' (CodeRabbit, Copilot, Daniel's line comments). The table holds only items that have no thread: Daniel's review summaries, PR comments, findings outside every changed file, and findings from before this format. Give each row one of:
   - **Deferred**, with a link to the task created for it;
   - **Accepted as is** or **Rebutted**, with the reason that's justified;
   - **Answered**, saying how;
@@ -170,6 +172,7 @@ Give each inline comment `path`, `line` and `side: RIGHT`, plus `start_line` for
 - **Daniel** can resolve any thread in the UI.
 - **Agents** resolve threads with GraphQL `resolveReviewThread` and read them with `reviewThreads { isResolved isOutdated comments }`.
 - A blocking finding counts as resolved only when its thread is resolved by the verifier or Daniel.
+- A blocking finding with no thread is settled in the record instead. A later verify or delta check by the verifier marks it **Fixed** or **Rebutted** in its Earlier comments table, or Daniel accepts it in a PR comment.
 
 **Superseded records.** One review is current per PR. After submitting a new review, the verifier hides its own earlier verify reviews and verify comments on that PR as outdated: GraphQL `minimizeComment` with `classifier: OUTDATED` (it accepts reviews as well as comments), through the `dgc-agent` app. Their text stays and the API still returns them, so the PR queue and the history are unaffected. Their inline threads stay too, and are settled one by one as above. Never hide anything by anyone else, and never edit an earlier record.
 
