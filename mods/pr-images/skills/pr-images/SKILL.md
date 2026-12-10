@@ -44,6 +44,11 @@ Run it in an agent session, with `AGENT_GITHUB_APP` set.
   get 404, and GitHub doesn't copy the files to its anonymous image proxy
   (Camo). Email notifications show a broken image, as they do for GitHub's
   own private attachments.
+- **Signed links:** a signed-in viewer who opens a file is redirected to a
+  `raw.githubusercontent.com/...?token=...` URL. Anyone given that URL can
+  open the file without signing in until the token expires, as with GitHub's
+  own private attachments. The stored `github.com/.../blob/...` link never
+  works without access.
 - **Public repository:** anyone. The script refuses unless you pass
   `--public`. Look at every frame first for tokens, personal data, private
   repository names and in-house project names that must stay private.
