@@ -427,6 +427,16 @@ test('approved, reviewed and green at head but not merged is stalled', async () 
   assert.equal(classifyPr(pr({ ...base, comments: [verify(HEAD, 'FINDINGS')] }), ctx({ now })).bucket, 'needsFix')
   assert.equal(classifyPr(pr({ ...base, mergeable: 'CONFLICTING' }), ctx({ now })).bucket, 'needsFix')
   assert.equal(classifyPr(pr({ ...base, comments: [] }), ctx({ now })).bucket, 'needsReview')
+  // A draft whose CI failed isn't green, even though its failures don't go to the agents yet.
+  const failing = { status: 'failure', failing: ['build'] }
+  assert.equal(classifyPr(pr({ ...base, isDraft: true, ci: failing }), ctx({ now })).bucket, 'waiting')
+  // A review bot that still requests changes at head keeps it out, until its newer review resolves that.
+  const asks = { ...bot, state: 'CHANGES_REQUESTED', at: '2026-12-10T09:00:00Z' }
+  assert.equal(classifyPr(pr({ ...base, reviews: [asks] }), ctx({ now })).bucket, 'waiting')
+  assert.equal(
+    classifyPr(pr({ ...base, reviews: [asks, { ...bot, state: 'APPROVED' }] }), ctx({ now })).bucket,
+    'stalled',
+  )
   // Snoozing hides it until the next commit.
   const p = pr(base)
   assert.equal(classifyPr(p, ctx({ now, snoozes: { [p.key]: HEAD } })).bucket, 'snoozed')

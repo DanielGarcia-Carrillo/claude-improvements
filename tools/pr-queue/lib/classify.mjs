@@ -238,6 +238,12 @@ export function reviewState(pr, ctx) {
         .map((r) => norm(r.login)),
     ),
   ]
+  // A bot's newest review at head decides whether it still wants changes, so a later approval or comment resolves it.
+  const latestBotAtHead = new Map()
+  for (const r of pr.reviews || [])
+    if (bots.has(norm(r.login)) && r.state !== 'PENDING' && r.state !== 'DISMISSED' && shaMatches(r.commit, head))
+      latestBotAtHead.set(norm(r.login), r.state)
+  const botChangesRequested = [...latestBotAtHead.values()].includes('CHANGES_REQUESTED')
   const botSkipped = (pr.comments || []).some(
     (c) => norm(c.login) === 'coderabbitai' && /review skipped/i.test(c.body) && /bot user/i.test(c.body),
   )
@@ -267,10 +273,15 @@ export function reviewState(pr, ctx) {
     approvalCarried,
     staleApproval,
     changesRequested,
+    botChangesRequested,
     requested,
     awaitingAgent: awaitingAgent(pr, ctx),
   }
 }
+
+// Stalled needs CI that finished without failures, or none at all. Drafts too: their failures aren't
+// the agents' job yet (see ciFailing), but they still aren't "green".
+const CI_FINISHED_OK = new Set(['success', 'none'])
 
 export function classifyPr(pr, ctx) {
   const r = reviewState(pr, ctx)
@@ -316,7 +327,12 @@ export function classifyPr(pr, ctx) {
   } else if (!r.reviewedAtHead) {
     bucket = 'needsReview'
     reasons.push(r.staleVerdict ? 'verified at an older commit only' : 'no independent review at head')
-  } else if (r.approvedAtHead && !r.awaitingAgent && pr.ci?.status !== 'pending') {
+  } else if (
+    r.approvedAtHead &&
+    !r.awaitingAgent &&
+    !r.botChangesRequested &&
+    CI_FINISHED_OK.has(pr.ci?.status ?? 'none')
+  ) {
     // Approved, reviewed, green and conflict-free at the head, and nobody owes anyone a reply:
     // only a merge (or marking the draft ready) is left, and the queue can't see why it hasn't happened.
     bucket = ctx.snoozes?.[pr.key] === pr.headSha ? 'snoozed' : 'stalled'
