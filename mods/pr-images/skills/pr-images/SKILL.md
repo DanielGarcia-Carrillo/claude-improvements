@@ -56,6 +56,13 @@ Run it in an agent session, with `AGENT_GITHUB_APP` set.
 - **Public repository:** anyone. The script refuses unless you pass
   `--public`. Look at every frame first for tokens, personal data, private
   repository names and in-house project names that must stay private.
+- **If a private repository goes public,** every file stored this way goes
+  public with it.
+- **If something sensitive was uploaded,** treat it as exposed. Rotate any
+  secret it shows, and tell Daniel. Removing the file isn't possible from
+  here: links name a commit, and GitHub keeps serving a commit by its SHA
+  after its ref is gone, so deleting or rewriting the ref doesn't help.
+  Purging it needs Daniel and GitHub Support.
 - Linear can't load these files, because they need a GitHub session. In a
   Linear comment, link the PR comment that shows them.
 
