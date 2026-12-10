@@ -58,7 +58,7 @@ Check these, most severe first. Report each finding with its number, the quoted 
 
 1. Claims the diff doesn't support: changes, tests or fixes that aren't there, and claims about other PRs, threads or replies that don't hold.
 2. Significant changes the description doesn't mention: removed behavior, migrations, new dependencies, changed defaults, security-relevant code.
-3. Stale or vague checks: evidence from an older commit, "tested" with nothing named, or no word on what wasn't tested.
+3. Stale or vague checks: evidence that ran at an older commit but reads as covering the current head, evidence with no commit named, "tested" with nothing named, or no word on what wasn't tested. A result clearly labeled with the older commit it ran at is fine, as long as the gap is stated.
 4. Rule breaks: a closing word before an issue reference, a private name or key in a public PR, a missing or wrong attribution line, an unlinked review verdict, secrets or personal data.
 5. No why, or a why that is only a link, or no word on where the work came from.
 6. A risky change with no risk, rollout or revert note.

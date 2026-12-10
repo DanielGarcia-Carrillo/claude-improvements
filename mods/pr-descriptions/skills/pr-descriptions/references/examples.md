@@ -59,7 +59,7 @@ CodeRabbit's [three findings at `b400b32`](https://github.com/DanielGarcia-Carri
 What it shows: Origin in CodeRabbit's deferred findings; user-visible effects first; changes grouped by commit; where to start in a diff that is mostly re-indentation; a risk note and the untested browser code.
 
 ~~~~markdown
-CodeRabbit's reviews of #73 raised 14 Minor pr-queue findings that were deferred to a follow-up. This PR fixes them in three commits. Before it, a `gh` that exited early crashed the server, one unresolvable Linear key lost all Linear data for a refresh, failed requests didn't show on the page, a corrupt `snoozed.json` was overwritten, and the headers didn't work from the keyboard.
+[CodeRabbit's reviews of #73](https://github.com/DanielGarcia-Carrillo/claude-improvements/pull/73#pullrequestreview-6270227980) raised 14 Minor pr-queue findings, each marked as deferred in a reply on its thread. This PR fixes them in three commits. Before it, a `gh` that exited early crashed the server, one unresolvable Linear key lost all Linear data for a refresh, failed requests didn't show on the page, a corrupt `snoozed.json` was overwritten, and the headers didn't work from the keyboard.
 
 ## Changes
 
