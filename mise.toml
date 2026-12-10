@@ -13,7 +13,7 @@ uv = "0.13.6"
 
 [tasks.verify]
 description = "Run the repository quality checks"
-run = ["typos", "bash baselines/general/files/scripts/check-shell.sh", "node --test mods/new-project/tests/baselines.node.mts", "mise run mods:test", "mise run pr-queue:check", "uv run --no-project --python 3.15 python -m unittest discover -s tests"]
+run = ["typos", "bash baselines/general/files/scripts/check-shell.sh", "node --test mods/new-project/tests/baselines.node.mts", "mise run mods:test", "mise run pr-queue:check", "uv run --no-project --python 3.15 python -m unittest discover -s tests", { task = "coverage-python:test" }]
 
 # Each mod's *.test.ts and *.test.tsx files, in the kit its hooks run in,
 # with a pinned Claude Code. tests/ also holds the tests for mods' shell
@@ -39,6 +39,11 @@ run = [
   "oxfmt --check",
   "node --test --experimental-test-coverage --test-coverage-include='lib/**' --test-coverage-include='*.mjs' --test-coverage-lines=90 --test-coverage-branches=85 --test-coverage-functions=85 test/",
 ]
+
+# The version must match the collector's pin; a test checks that it does.
+[tasks."coverage-python:test"]
+description = "Run the shared Python coverage collector's tests"
+run = "uv run --no-project --python '>=3.12' --with coverage==7.14.3 python -I baselines/general/optional/coverage-python/test-measure-python.py"
 
 [tasks."shell:check"]
 run = "bash baselines/general/files/scripts/check-shell.sh"
