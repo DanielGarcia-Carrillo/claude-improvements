@@ -3,6 +3,8 @@
 
 import { execFile } from 'node:child_process'
 
+import { prKeyFromUrl } from './parse.mjs'
+
 const ENDPOINT = 'https://api.linear.app/graphql'
 
 export function readKeychain(service) {
@@ -74,8 +76,9 @@ const toIssue = (n) => ({
 })
 
 // Open issues of the teams (for priorities and attachment URLs), then full detail (relations,
-// comments with verifier verdicts) for the keys open PRs link to.
-export async function fetchLinear(linear, teams, keys) {
+// comments with verifier verdicts) for the issues open PRs link to: the keys named in their text,
+// and the open issues whose Linear attachments point at one of `prKeys`.
+export async function fetchLinear(linear, teams, keys, prKeys = []) {
   const openPages = async () => {
     const found = []
     let after = null
@@ -87,10 +90,9 @@ export async function fetchLinear(linear, teams, keys) {
     }
     return found
   }
-  const wanted = [...new Set(keys)]
-  const batches = Array.from({ length: Math.ceil(wanted.length / 10) }, (_, i) => wanted.slice(i * 10, i * 10 + 10))
-  const details = async () =>
-    (
+  const details = async (wanted) => {
+    const batches = Array.from({ length: Math.ceil(wanted.length / 10) }, (_, i) => wanted.slice(i * 10, i * 10 + 10))
+    return (
       await Promise.all(
         batches.map(async (batch) => {
           const q = `{ ${batch.map((k, j) => `i${j}: issue(id: ${JSON.stringify(k)}) { ${DETAIL} }`).join('\n')} }`
@@ -102,7 +104,17 @@ export async function fetchLinear(linear, teams, keys) {
         }),
       )
     ).flat()
-  const [open, detailed] = await Promise.all([openPages(), details()])
+  }
+  const named = [...new Set(keys)]
+  const [open, detailed] = await Promise.all([openPages(), details(named)])
+  // An issue linked to a PR only by an attachment is known after the open-issue pages, and their
+  // records carry no comments, so its verdicts need a second detail pass.
+  const prs = new Set(prKeys.map((k) => k.toLowerCase()))
+  const have = new Set(named)
+  const attachedOnly = open
+    .filter((i) => !have.has(i.id) && i.attachments.some((u) => prs.has(prKeyFromUrl(u))))
+    .map((i) => i.id)
+  const attached = await details(attachedOnly)
   // Detail records (with relations and comments) win over the lighter open-issue records.
-  return new Map([...open, ...detailed].map((i) => [i.id, i]))
+  return new Map([...open, ...detailed, ...attached].map((i) => [i.id, i]))
 }

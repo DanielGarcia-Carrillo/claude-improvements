@@ -97,8 +97,8 @@ verifier. It counts from a PR comment, a PR review, or a comment on a linked Lin
 
 **How a PR links to issues:**
 
-- Linear: keys of the configured teams in the title or body, plus Linear attachments that
-  point at the PR.
+- Linear: keys of the configured teams in the title or body, plus attachments on those teams'
+  open issues that point at the PR. Verdicts count from both kinds of link.
 - GitHub: `#12`, `owner/repo#12` and issue URLs in repositories of `refOwners`.
 
 **Rank:** Urgent, High, Medium, Low, linked without a priority, then no linked issue. Within a
@@ -126,12 +126,17 @@ GitHub milestone.
   priority, and how many linked PRs need you.
 - **Each task:** its open PRs, colored by queue section.
 - **Groups with no milestone** start collapsed.
-- **Filters:** "Only tasks with open PRs" and "Backlog and triage" narrow the list. The repo,
-  milestone, author and search filters apply as well.
+- **Filters:** "Only tasks with open PRs" and "Backlog and triage" narrow the list. The
+  milestone filter picks tasks by their own milestone, and search matches a task's key and
+  title.
+- **Repo, author and drafts filters** apply through a task's open PRs. A task shows only the PRs
+  that pass them, and is hidden when it has open PRs and none pass. A task with no open PRs
+  shows only while the repo and author filters are unrestricted.
 
 The **Milestones** filter at the top works in every tab: a PR passes when one of its linked
-issues is in a chosen milestone (or, for "No milestone", when none is). In the queue, each
-linked issue shows its milestone as a ◆ pill.
+issues is in a chosen milestone (or, for "No milestone", when none is). It offers every
+milestone of an open task or of an issue a PR links to, even a completed one; its counts are
+open tasks only. In the queue, each linked issue shows its milestone as a ◆ pill.
 
 ## The graph
 
