@@ -35,7 +35,22 @@ export function parseVerdicts(text) {
 // before the marker existed have none and parse as before. A marker that is malformed, names
 // another commit or contradicts its verdict line is ignored as a whole, so the dashboard never
 // shows counts it had to guess.
-const MARKER = /^\r?\n[ \t]*<!--[ \t]*verify:v1[ \t]+((?:[a-z_]+=\S+[ \t]*)+)-->[ \t]*(?:\r?\n|$)/
+// The pattern only captures the text up to `-->`; markerPairs checks the pairs in code, which
+// keeps matching linear (a repeated `key=value` group would backtrack exponentially).
+const MARKER = /^\r?\n[ \t]*<!--[ \t]*verify:v1[ \t]([^\n>]*)-->[ \t]*(?:\r?\n|$)/
+const PAIR = /^([a-z_]+)=(\S+)$/
+
+// `key=value` pairs separated by spaces, as a Map; null when a pair is malformed or repeated.
+function markerPairs(payload) {
+  const parts = payload.trim().split(/[ \t]+/)
+  const kv = new Map()
+  for (const part of parts) {
+    const m = PAIR.exec(part)
+    if (!m || kv.has(m[1])) return null
+    kv.set(m[1], m[2])
+  }
+  return kv
+}
 const GATES = new Set([
   'findings',
   'comments',
@@ -52,13 +67,8 @@ const COUNT = /^\d{1,6}$/
 function parseVerifyMarker(text, end, v) {
   const m = MARKER.exec(String(text).slice(end, end + 1024))
   if (!m) return null
-  const kv = new Map()
-  for (const pair of m[1].trim().split(/[ \t]+/)) {
-    const eq = pair.indexOf('=')
-    const key = pair.slice(0, eq)
-    if (kv.has(key)) return null
-    kv.set(key, pair.slice(eq + 1))
-  }
+  const kv = markerPairs(m[1])
+  if (!kv) return null
   const head = kv.get('head')?.toLowerCase()
   if (!head || !/^[0-9a-f]{40}$/.test(head) || !head.startsWith(v.sha)) return null
   if (kv.has('verdict') && kv.get('verdict') !== v.verdict) return null
@@ -85,21 +95,18 @@ function parseVerifyMarker(text, end, v) {
 // marker on the next line naming both full shas. Returns [{approved, head}]; a record whose
 // marker is missing, malformed or disagrees with its header line is skipped.
 const CARRYOVER =
-  /^\*\*Approval carries over:[ \t]*`([0-9a-f]{7,40})`[ \t]*(?:→|->)[ \t]*`([0-9a-f]{7,40})`\*\*[^\n]*\r?\n[ \t]*<!--[ \t]*approval-carryover:v1[ \t]+((?:[a-z_]+=\S+[ \t]*)+)-->[ \t]*$/gim
+  /^\*\*Approval carries over:[ \t]*`([0-9a-f]{7,40})`[ \t]*(?:→|->)[ \t]*`([0-9a-f]{7,40})`\*\*[^\n]*\r?\n[ \t]*<!--[ \t]*approval-carryover:v1[ \t]([^\n>]*)-->[ \t]*$/gim
 
 const fullOf = (sha, short) => /^[0-9a-f]{40}$/.test(sha || '') && sha.startsWith(short.toLowerCase())
 
 export function parseApprovalCarryovers(text) {
   const out = []
   for (const m of String(text || '').matchAll(CARRYOVER)) {
-    const kv = Object.fromEntries(
-      m[3]
-        .trim()
-        .split(/[ \t]+/)
-        .map((p) => [p.slice(0, p.indexOf('=')), p.slice(p.indexOf('=') + 1).toLowerCase()]),
-    )
-    if (!fullOf(kv.approved, m[1]) || !fullOf(kv.head, m[2])) continue
-    out.push({ approved: kv.approved, head: kv.head })
+    const kv = markerPairs(m[3])
+    const approved = kv?.get('approved')?.toLowerCase()
+    const head = kv?.get('head')?.toLowerCase()
+    if (!fullOf(approved, m[1]) || !fullOf(head, m[2])) continue
+    out.push({ approved, head })
   }
   return out
 }

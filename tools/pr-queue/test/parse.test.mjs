@@ -203,3 +203,15 @@ test('approval carry-over records: header plus marker, both shas checked', () =>
   assert.deepEqual(parseApprovalCarryovers('See **Approval carries over: `0f0e0d0c` → `a1b2c3d4`**'), [])
   assert.deepEqual(parseApprovalCarryovers(null), [])
 })
+
+test('markers: long malformed input parses quickly (no catastrophic backtracking)', () => {
+  const junk = `${'a='.repeat(5000)} ${'b '.repeat(20000)}`
+  const t = Date.now()
+  parseVerdicts(`**Verify a1b2c3d4: CLEAN**\n<!-- verify:v1 ${junk}`)
+  parseApprovalCarryovers(`**Approval carries over: \`0f0e0d0c\` → \`a1b2c3d4\`**\n<!-- approval-carryover:v1 ${junk}`)
+  assert.ok(Date.now() - t < 500)
+  // A pair without `=` makes the marker malformed.
+  assert.deepEqual(parseVerdicts(`**Verify a1b2c3d4: CLEAN**\n<!-- verify:v1 head=${FULL} junk -->`), [
+    { sha: 'a1b2c3d4', verdict: 'CLEAN', label: null },
+  ])
+})
