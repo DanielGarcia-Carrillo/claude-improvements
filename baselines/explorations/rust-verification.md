@@ -144,6 +144,9 @@ tractable.
 **For a protocol over a trait,** keep production code unchanged:
 
 - Add `loom` to `[workspace.dependencies]` and take it as a dev-dependency.
+  For async functions, enable its `futures` feature
+  (`loom = { version = "0.7", features = ["futures"] }`): loom has no
+  default features, and `loom::future` exists only with that one.
 - Write an in-memory fake of the trait. Each method takes one
   `loom::sync::Mutex` for the length of the operation.
 - Drive the real functions on `loom::thread`s, under
@@ -164,7 +167,8 @@ plain `loom`. `RUSTFLAGS` reaches every crate in the build, and some common
 dependencies, such as concurrent-queue and tokio, change their code under
 plain `cfg(loom)` and then fail to build.
 
-- In the crate, declare
+- Add `loom` to `[workspace.dependencies]` in the root `Cargo.toml`. Then,
+  in the crate, declare
   `[target.'cfg(replace_me_loom)'.dependencies] loom.workspace = true`. It
   has to be a dependency, not a dev-dependency, because library code imports
   it.
