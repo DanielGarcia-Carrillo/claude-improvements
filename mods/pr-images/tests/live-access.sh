@@ -42,8 +42,13 @@ here=$(cd "$(dirname "$0")" && pwd)
 pr_images="$here/../skills/pr-images/pr-images"
 owner=${repo%%/*}
 work=$(mktemp -d)
-scoped=''
+scoped='' probe_refs=()
 cleanup() {
+  # Best effort: one failed step must not skip the others.
+  local ref
+  for ref in ${probe_refs[@]+"${probe_refs[@]}"}; do
+    gh api -X DELETE "repos/$repo/git/$ref" >/dev/null 2>&1 || :
+  done
   if [[ -n $scoped ]]; then
     curl -fsS -o /dev/null -X DELETE -H "Authorization: Bearer $scoped" https://api.github.com/installation/token || :
   fi
@@ -114,8 +119,8 @@ src=$(grep -oE '<img [^>]*src="[^"]*"' <<<"$html" | sed -E 's/.*src="([^"]*)"/\1
 check "rendered image is not proxied through Camo" "$blob_url" "$src"
 
 # 5. Not a branch, and not fetched by a default clone.
-branch=$(gh api "repos/$repo/branches" --paginate --jq '.[].name' | grep -c '^agent-assets' || :)
-check "no agent-assets branch" 0 "$branch"
+branch=$(status -H "Authorization: token $bot" "https://api.github.com/repos/$repo/branches/agent-assets/main")
+check "agent-assets/main is not a branch" 404 "$branch"
 git clone -q --no-checkout --filter=blob:none "https://github.com/$repo.git" "$work/clone"
 fetched=$(git -C "$work/clone" for-each-ref refs/agent-assets | wc -l | tr -d ' ')
 check "default clone fetches no refs/agent-assets" 0 "$fetched"
@@ -132,7 +137,10 @@ if ((ci)); then
   tag=$(openssl rand -hex 3)
   sha_ref=$(gh api "repos/$repo/git/commits" -f tree="$tree" -f message="agent-assets CI probe (ref) $tag" --jq .sha)
   sha_branch=$(gh api "repos/$repo/git/commits" -f tree="$tree" -f message="agent-assets CI probe (branch) $tag" --jq .sha)
+  # cleanup() deletes these probe refs even if a later step fails.
+  probe_refs+=("refs/agent-assets/ci-probe-$tag")
   gh api "repos/$repo/git/refs" -f ref="refs/agent-assets/ci-probe-$tag" -f sha="$sha_ref" >/dev/null
+  probe_refs+=("refs/heads/agent-assets-ci-probe-$tag")
   gh api "repos/$repo/git/refs" -f ref="refs/heads/agent-assets-ci-probe-$tag" -f sha="$sha_branch" >/dev/null
   runs_ref=0 runs_branch=0
   for _ in $(seq 1 12); do
@@ -144,8 +152,6 @@ if ((ci)); then
   for id in $(gh api "repos/$repo/actions/runs?head_sha=$sha_branch" --jq '.workflow_runs[].id'); do
     gh api -X POST "repos/$repo/actions/runs/$id/cancel" >/dev/null 2>&1 || :
   done
-  gh api -X DELETE "repos/$repo/git/refs/agent-assets/ci-probe-$tag" >/dev/null
-  gh api -X DELETE "repos/$repo/git/refs/heads/agent-assets-ci-probe-$tag" >/dev/null
   check "push workflow ran for the branch (control)" yes "$( ((runs_branch > 0)) && echo yes || echo no)"
   check "push workflow did not run for refs/agent-assets/*" 0 "$runs_ref"
 fi

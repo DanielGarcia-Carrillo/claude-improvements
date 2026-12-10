@@ -24,13 +24,17 @@ branch lists, branch rulesets and push workflows all ignore it.
 `~/.agents/skills/pr-images`. Put the output into the body you pass to
 `gh pr comment`, `gh pr create`, `gh pr edit` or a review. Options:
 `--repo OWNER/REPO` (default: the current checkout's repository), `--pr N`
-(groups files by PR), `--alt TEXT` (default: the file name), `--public`.
+(groups files by PR), `--alt TEXT` (default: the file name), `--public`,
+`--max-width PX`.
 Run it in an agent session, with `AGENT_GITHUB_APP` set.
 
 ## Files
 
 - Images: PNG, JPEG, GIF or WebP, up to 10 MB each. Crop to what matters;
-  prefer PNG for UI.
+  prefer PNG for UI. GitHub serves every file at full size and only scales
+  it on screen, so pass `--max-width 1600` for ordinary screenshots: it
+  shrinks wider PNG and JPEG files with ffmpeg. Leave it off for
+  visual-regression evidence, which needs exact pixels.
 - Videos: MP4, MOV or WebM, up to 100 MB. GitHub plays only videos uploaded
   through its web UI and shows any other video as a bare link, so the script
   also makes an animated GIF of the first 15 seconds with ffmpeg
