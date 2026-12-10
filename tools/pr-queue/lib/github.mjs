@@ -4,16 +4,24 @@ import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 
 import { ciStatus } from './ci.mjs'
+import { isVerifierConfirmation, parseFindingMarker } from './parse.mjs'
+
+// A review thread's root comment (the finding) and its newest replies (where a verifier's
+// confirmation lands). Older replies are fetched only when they could change the result.
+const THREAD_FIELDS = `id isResolved resolvedBy { login }
+  root: comments(first: 1) { nodes { body author { login } } }
+  replies: comments(last: 10) { pageInfo { hasPreviousPage startCursor } nodes { body author { login } } }`
 
 const PR_FIELDS = `
-  number title body url isDraft createdAt updatedAt mergeable headRefOid headRefName baseRefName isCrossRepository
+  id number title body url isDraft createdAt updatedAt mergeable headRefOid headRefName baseRefName isCrossRepository
   author { __typename login }
   repository { name owner { login } }
   labels(first: 20) { nodes { name } }
   reviewRequests(first: 20) { nodes { requestedReviewer { __typename ... on User { login } ... on Bot { login } } } }
   latestOpinionatedReviews(first: 20) { nodes { state author { login } commit { oid } } }
-  reviews(last: 30) { nodes { state body submittedAt author { login } commit { oid } comments(first: 1) { nodes { body } } } }
-  comments(last: 40) { nodes { body createdAt author { login } } }
+  reviews(last: 30) { nodes { state body submittedAt isMinimized author { login } commit { oid } comments(first: 1) { nodes { body } } } }
+  comments(last: 40) { nodes { body createdAt isMinimized author { login } } }
+  reviewThreads(last: 50) { pageInfo { hasPreviousPage startCursor } nodes { ${THREAD_FIELDS} } }
   timelineItems(last: 1, itemTypes: [READY_FOR_REVIEW_EVENT]) { nodes { ... on ReadyForReviewEvent { createdAt } } }
   commits(last: 1) { nodes { commit { oid committedDate statusCheckRollup { contexts(first: 100) { nodes { __typename
     ... on CheckRun { name status conclusion startedAt checkSuite { workflowRun { databaseId createdAt workflow { databaseId name } } } }
@@ -29,6 +37,45 @@ const SEARCH_IDS = `query($q: String!, $after: String) {
 }`
 const BY_IDS = `query($ids: [ID!]!) { nodes(ids: $ids) { ... on PullRequest { ${PR_FIELDS} } } }`
 const BATCH = 12
+const OLDER_THREADS = `query($id: ID!, $before: String) { node(id: $id) { ... on PullRequest {
+  reviewThreads(last: 50, before: $before) { pageInfo { hasPreviousPage startCursor } nodes { ${THREAD_FIELDS} } } } } }`
+const OLDER_REPLIES = `query($id: ID!, $before: String) { node(id: $id) { ... on PullRequestReviewThread {
+  comments(last: 100, before: $before) { pageInfo { hasPreviousPage startCursor } nodes { body author { login } } } } } }`
+const MAX_PAGES = 20
+
+// Fills in what the batch query cut off, so verifier findings are counted on busy PRs:
+// - older review threads, page by page, when the PR has more than the newest 50;
+// - older replies, only for a blocking verifier finding that the newest replies don't settle
+//   (not resolved, and no "Confirmed at" among them). Other threads can't change the result.
+// Mutates the raw nodes in place.
+export async function completeThreads(gh, raw) {
+  const threads = raw.reviewThreads
+  if (!threads) return
+  let page = threads.pageInfo
+  for (let i = 0; page?.hasPreviousPage && i < MAX_PAGES; i++) {
+    const older = (await gh(OLDER_THREADS, { id: raw.id, before: page.startCursor })).data.node?.reviewThreads
+    if (!older) break
+    threads.nodes = [...(older.nodes || []), ...(threads.nodes || [])]
+    page = older.pageInfo
+  }
+  for (const t of threads.nodes || []) {
+    let cut = t.replies?.pageInfo
+    if (!cut?.hasPreviousPage || t.isResolved) continue
+    if (!parseFindingMarker(t.root?.nodes?.[0]?.body)?.blocking) continue
+    if ((t.replies.nodes || []).some((c) => isVerifierConfirmation(c.body))) continue
+    const earlier = []
+    for (let i = 0; cut?.hasPreviousPage && i < MAX_PAGES; i++) {
+      const older = (await gh(OLDER_REPLIES, { id: t.id, before: cut.startCursor })).data.node?.comments
+      if (!older) break
+      earlier.unshift(...(older.nodes || []))
+      cut = older.pageInfo
+    }
+    // The earliest page starts with the root comment.
+    t.older = earlier
+    t.complete = !cut?.hasPreviousPage
+  }
+}
+
 const CONCURRENCY = 4
 
 // Runs fn over items with at most `limit` calls in flight; keeps the order.
@@ -105,11 +152,11 @@ export async function searchPrs(gh, cfg) {
     }),
   )
   const ids = [...new Set(idLists.flat())]
-  const batches = await mapLimit(
-    chunk(ids, BATCH),
-    CONCURRENCY,
-    async (batch) => (await gh(BY_IDS, { ids: batch })).data.nodes,
-  )
+  const batches = await mapLimit(chunk(ids, BATCH), CONCURRENCY, async (batch) => {
+    const nodes = (await gh(BY_IDS, { ids: batch })).data.nodes
+    await Promise.all(nodes.filter((n) => n?.url).map((n) => completeThreads(gh, n)))
+    return nodes
+  })
   const ignoredAuthors = new Set(cfg.ignoreAuthors.map((a) => a.toLowerCase()))
   const ignoredRepos = new Set(cfg.ignoreRepos.map((r) => r.toLowerCase()))
   return batches
@@ -127,6 +174,16 @@ export function filterCi(ci, ignore, repoFull) {
   const skip = (name) => ignore.some((i) => i === name || i.toLowerCase() === `${repoFull}:${name}`.toLowerCase())
   const failing = ci.failing.filter((n) => !skip(n))
   return failing.length ? { ...ci, failing } : { status: 'success', failing: [] }
+}
+
+// A thread's comments in order: the root, then the replies. When the newest replies don't
+// reach back to the root, older ones fetched by completeThreads fill the gap; without them the
+// root stands in front of the newest replies.
+function threadComments(t) {
+  const replies = t.replies?.nodes || []
+  if (!t.replies?.pageInfo?.hasPreviousPage) return replies
+  if (t.older?.length && t.complete) return [...t.older, ...replies]
+  return [...(t.root?.nodes || []), ...replies]
 }
 
 export function normalizePr(raw, { now = Date.now(), ignoreChecks = [] } = {}) {
@@ -165,8 +222,21 @@ export function normalizePr(raw, { now = Date.now(), ignoreChecks = [] } = {}) {
       login: r.author?.login,
       commit: r.commit?.oid,
       at: r.submittedAt,
+      ...(r.isMinimized ? { hidden: true } : {}),
     })),
-    comments: (raw.comments?.nodes || []).map((c) => ({ body: c.body || '', login: c.author?.login, at: c.createdAt })),
+    // A hidden (minimized) review or comment is marked, so superseded verdicts can be skipped.
+    comments: (raw.comments?.nodes || []).map((c) => ({
+      body: c.body || '',
+      login: c.author?.login,
+      at: c.createdAt,
+      ...(c.isMinimized ? { hidden: true } : {}),
+    })),
+    // Review threads, for verifier findings settled in their thread (resolved or confirmed).
+    threads: (raw.reviewThreads?.nodes || []).map((t) => ({
+      resolved: Boolean(t.isResolved),
+      resolvedBy: t.resolvedBy?.login || null,
+      comments: threadComments(t).map((c) => ({ body: c?.body || '', login: c?.author?.login })),
+    })),
     headCommittedAt: raw.commits?.nodes?.[0]?.commit?.committedDate || null,
     ci: filterCi(ciStatus(raw, now), ignoreChecks, `${owner}/${repo}`),
   }

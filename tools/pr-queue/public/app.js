@@ -145,7 +145,8 @@ async function post(path, body) {
 function reviewCell(p) {
   const r = p.review,
     out = []
-  if (r.approvedAtHead) out.push(h('div', { class: 'v-CLEAN' }, 'you approved'))
+  if (r.approvedAtHead)
+    out.push(h('div', { class: 'v-CLEAN' }, r.approvalCarried ? 'you approved (carried over)' : 'you approved'))
   if (r.verdictAtHead)
     out.push(
       h(
@@ -155,6 +156,26 @@ function reviewCell(p) {
         r.verdictLabels.length ? h('span', { class: 'sub' }, ` · ${r.verdictLabels.join(', ')}`) : null,
       ),
     )
+  const d = r.verdictDetail
+  if (d) {
+    const counts = [
+      d.blocking !== null ? `${d.blocking} blocking` : null,
+      d.nonblocking !== null ? `${d.nonblocking} nonblocking` : null,
+      d.outstanding ? `${d.outstanding} outstanding` : null,
+      d.scope === 'delta' ? 'delta check' : null,
+    ].filter(Boolean)
+    if (counts.length) out.push(h('div', { class: 'sub' }, counts.join(' · ')))
+    if (d.waitingOn?.length) out.push(h('div', { class: 'sub' }, `left: ${d.waitingOn.join(', ')}`))
+  }
+  const t = r.verifierThreads
+  if (t) {
+    const parts = [
+      t.blockingOpen ? `${t.blockingOpen} blocking open` : null,
+      t.blockingSettled ? `${t.blockingSettled} blocking settled` : null,
+      t.nonblockingOpen ? `${t.nonblockingOpen} nonblocking open` : null,
+    ].filter(Boolean)
+    if (parts.length) out.push(h('div', { class: 'sub' }, `threads: ${parts.join(' · ')}`))
+  }
   for (const b of r.botReviewsAtHead)
     out.push(
       h(

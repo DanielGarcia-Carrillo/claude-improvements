@@ -1,7 +1,13 @@
 // Sorts each open PR into one bucket and gives it a rank. Pure: the inputs are the normalized
 // PR (see github.mjs) and a context of linked issues, snoozes and configuration.
 
-import { parseVerdicts, shaMatches } from './parse.mjs'
+import {
+  isVerifierConfirmation,
+  parseApprovalCarryovers,
+  parseFindingMarker,
+  parseVerdicts,
+  shaMatches,
+} from './parse.mjs'
 
 export const BUCKETS = [
   {
@@ -80,6 +86,11 @@ const unquoted = (text) =>
     .split('\n')
     .filter((l) => !/^[ \t]*>/.test(l))
     .join('\n')
+// Only the agent footer or a model trailer. Not the report heuristic (every carry-over record
+// cites commits, so it would accept any of them), and not a verifier header.
+const AGENT_FOOTER =
+  /🤖 Generated with|Generated (?:with|by) \[?(?:Claude|Codex)|Co-Authored-By: (?:Claude|Codex|GPT)/im
+const hasAgentMarker = (body) => AGENT_FOOTER.test(unquoted(body))
 export const isAgentText = (body) => {
   const b = unquoted(body)
   return AGENT_TEXT.test(b) || looksLikeReport(b)
@@ -99,13 +110,31 @@ const NOT_A_REPLY = new Set([
   'renovate',
 ])
 
+// Logins whose comments are an agent's: `agentLogins` and the PR's bot author.
+const agentLogins = (pr, ctx) => new Set([...(ctx.agentLogins || []), ...(pr.authorIsBot ? [pr.author] : [])].map(norm))
+
+// True when an agent recorded that your approval at `approved` carries over to the current head:
+// a carry-over record naming both full shas, posted by an agent login or from your account with
+// an agent footer or trailer. A record for an older head counts for nothing.
+function approvalCarriedOver(pr, ctx, approved) {
+  if (!approved || !pr.headSha) return false
+  const me = norm(ctx.login)
+  const agents = agentLogins(pr, ctx)
+  const head = pr.headSha.toLowerCase()
+  return [...(pr.comments || []), ...(pr.reviews || [])].some((c) => {
+    const login = norm(c.login)
+    if (!agents.has(login) && !(login === me && hasAgentMarker(c.body))) return false
+    return parseApprovalCarryovers(c.body).some((r) => r.head === head && r.approved === approved.toLowerCase())
+  })
+}
+
 // Your latest comment or review on the PR when nothing an agent did came after it (no agent
 // comment or review, no new head commit). Returns its time, or null when the ball isn't with agents.
 // Your approvals ask nothing. On someone else's repository (an upstream PR) any other person's
 // comment answers, since maintainers reply there rather than agents.
 export function awaitingAgent(pr, ctx) {
   const me = norm(ctx.login)
-  const agents = new Set([...(ctx.agentLogins || []), ...(pr.authorIsBot ? [pr.author] : [])].map(norm))
+  const agents = agentLogins(pr, ctx)
   const upstream = norm(pr.owner) !== me
   const bots = new Set([...NOT_A_REPLY, ...(ctx.reviewBots || []).map(norm)])
   let mine = null,
@@ -124,22 +153,74 @@ export function awaitingAgent(pr, ctx) {
   return mine && (!agent || mine > agent) ? mine : null
 }
 
+// Verifier findings settled in their threads (see "Threads" in the shared PR guide). A blocking
+// finding is settled when you resolved its thread or an agent login (`agentLogins` or the PR's bot
+// author) replied "Confirmed at" with its provenance line; agents all resolve as the same bot, so their resolving alone doesn't count.
+// A nonblocking finding is settled once its thread is resolved. Null when no thread carries a
+// `verify-finding:v1` marker.
+export function verifierThreads(pr, ctx) {
+  const me = norm(ctx.login)
+  const agents = agentLogins(pr, ctx)
+  const t = { blockingOpen: 0, blockingSettled: 0, nonblockingOpen: 0 }
+  let any = false
+  for (const thread of pr.threads || []) {
+    const [first, ...replies] = thread.comments || []
+    const finding = parseFindingMarker(first?.body)
+    if (!finding) continue
+    any = true
+    if (!finding.blocking) {
+      if (!thread.resolved) t.nonblockingOpen++
+      continue
+    }
+    const settled =
+      (thread.resolved && me && norm(thread.resolvedBy) === me) ||
+      replies.some((r) => agents.has(norm(r.login)) && isVerifierConfirmation(r.body))
+    if (settled) t.blockingSettled++
+    else t.blockingOpen++
+  }
+  return any ? t : null
+}
+
 export function reviewState(pr, ctx) {
   const me = norm(ctx.login)
   const head = pr.headSha
   const bots = new Set((ctx.reviewBots || []).map(norm))
 
   const prVerdicts = []
-  for (const c of [...(pr.comments || []), ...(pr.reviews || [])])
-    for (const v of parseVerdicts(c.body)) prVerdicts.push({ ...v, source: 'pr' })
+  // A verifier hides the verdicts its newer one supersedes, so hidden ones don't count.
+  for (const c of [...(pr.comments || []), ...(pr.reviews || [])]) {
+    if (c.hidden) continue
+    for (const v of parseVerdicts(c.body)) prVerdicts.push({ ...v, source: 'pr', at: c.at || null })
+  }
   const linearVerdicts = []
   for (const link of pr.links || [])
-    for (const body of ctx.issues?.get(link)?.comments || [])
-      for (const v of parseVerdicts(body)) linearVerdicts.push({ ...v, source: 'issue' })
+    for (const c of ctx.issues?.get(link)?.comments || []) {
+      // A plain string is a comment body without a time (older snapshots and tests).
+      const { body, at = null } = typeof c === 'string' ? { body: c } : c
+      for (const v of parseVerdicts(body)) linearVerdicts.push({ ...v, source: 'issue', at })
+    }
 
   // A Linear issue can cover several PRs, so its verdicts count only when they name this head.
-  const atHead = [...prVerdicts, ...linearVerdicts].filter((v) => shaMatches(v.sha, head))
+  // A marker's full head sha is preferred over the short one on the verdict line.
+  const atHead = [...prVerdicts, ...linearVerdicts].filter((v) => shaMatches(v.head || v.sha, head))
   const verdictAtHead = atHead.some((v) => v.verdict === 'CLEAN') ? 'CLEAN' : atHead.length ? 'FINDINGS' : null
+  // The details shown come from the newest marker on a verdict that agrees with verdictAtHead.
+  // PR comments, reviews and Linear comments all carry their posting time; one without a time
+  // ranks oldest.
+  const marked = atHead
+    .filter((v) => v.verdict === verdictAtHead && v.head)
+    .toSorted((a, b) => String(a.at || '').localeCompare(String(b.at || '')))
+    .at(-1)
+  const verdictDetail = marked
+    ? {
+        blocking: marked.blocking,
+        nonblocking: marked.nonblocking,
+        outstanding: marked.outstanding,
+        scope: marked.scope,
+        reviewer: marked.reviewer,
+        waitingOn: marked.waitingOn,
+      }
+    : null
   const staleVerdict = !verdictAtHead && prVerdicts.length > 0
 
   const botReviewsAtHead = [
@@ -158,7 +239,12 @@ export function reviewState(pr, ctx) {
 
   const mine = (pr.opinions || []).filter((o) => norm(o.login) === me)
   const latestMine = mine[mine.length - 1]
-  const approvedAtHead = latestMine?.state === 'APPROVED' && shaMatches(latestMine.commit, head)
+  const approvedExactly = latestMine?.state === 'APPROVED' && shaMatches(latestMine.commit, head)
+  // An agent's carry-over record extends your latest approval to a head that only addresses your
+  // feedback, so it counts as approved at head.
+  const approvalCarried =
+    latestMine?.state === 'APPROVED' && !approvedExactly && approvalCarriedOver(pr, ctx, latestMine.commit)
+  const approvedAtHead = approvedExactly || approvalCarried
   const staleApproval = latestMine?.state === 'APPROVED' && !approvedAtHead
   const changesRequested = latestMine?.state === 'CHANGES_REQUESTED' && shaMatches(latestMine.commit, head)
   const requested = (pr.requested || []).some((l) => norm(l) === me)
@@ -166,11 +252,14 @@ export function reviewState(pr, ctx) {
   return {
     verdictAtHead,
     verdictLabels: [...new Set(atHead.map((v) => v.label).filter(Boolean))],
+    verdictDetail,
+    verifierThreads: verifierThreads(pr, ctx),
     staleVerdict,
     botReviewsAtHead,
     botSkipped,
     reviewedAtHead: Boolean(verdictAtHead) || botReviewsAtHead.length > 0,
     approvedAtHead,
+    approvalCarried,
     staleApproval,
     changesRequested,
     requested,
@@ -188,12 +277,17 @@ export function classifyPr(pr, ctx) {
   if (pr.isDraft) badges.push('draft')
   if (own) badges.push('your account')
   if (r.staleApproval) badges.push('approval stale')
+  if (r.approvalCarried) badges.push('approval carried over')
   if (r.staleVerdict) badges.push('verify stale')
   if (r.botSkipped) badges.push('CodeRabbit skipped')
 
   const reasons = []
   let bucket
-  const readyForYou = !pr.isDraft && r.reviewedAtHead && r.verdictAtHead !== 'FINDINGS' && !ciFailing && !conflict
+  // A blocking verifier finding whose thread isn't settled keeps the PR with the agents, even
+  // when the newest verdict is CLEAN.
+  const openBlocking = r.verifierThreads?.blockingOpen || 0
+  const readyForYou =
+    !pr.isDraft && r.reviewedAtHead && r.verdictAtHead !== 'FINDINGS' && !openBlocking && !ciFailing && !conflict
   // Your comment is the newest thing on the PR: whatever was requested of you, agents answer first.
   const yourTurn = !r.awaitingAgent
   // On someone else's repository (an upstream PR) the reply you wait for is a maintainer's.
@@ -205,10 +299,12 @@ export function classifyPr(pr, ctx) {
   if (own && readyForYou && yourTurn) reasons.push('needs your go (your account)')
 
   if (reasons.length) bucket = ctx.snoozes?.[pr.key] === pr.headSha ? 'snoozed' : 'needsYou'
-  else if (r.verdictAtHead === 'FINDINGS' || ciFailing || conflict || r.changesRequested || agentsOwe) {
+  else if (r.verdictAtHead === 'FINDINGS' || openBlocking || ciFailing || conflict || r.changesRequested || agentsOwe) {
     bucket = 'needsFix'
     if (agentsOwe) reasons.push('your comment has no agent reply yet')
     if (r.verdictAtHead === 'FINDINGS') reasons.push('verifier found issues at head')
+    if (openBlocking)
+      reasons.push(`${openBlocking} blocking verifier ${openBlocking === 1 ? 'thread' : 'threads'} not settled`)
     if (r.changesRequested) reasons.push('you requested changes')
     if (ciFailing) reasons.push(`CI failing: ${pr.ci.failing.slice(0, 3).join(', ')}`)
     if (conflict) reasons.push('merge conflict')

@@ -244,3 +244,153 @@ test('approvals, quoted footers and upstream maintainers in the reply rule', asy
     asked.at,
   )
 })
+
+test('a verify:v1 marker gives counts and gates, and its full head decides the match', () => {
+  const BASE = '0123456789abcdef0123456789abcdef01234567'
+  const body = (head, verdict) =>
+    `**Verify ${HEAD.slice(0, 8)}: ${verdict}** · v\n<!-- verify:v1 verdict=${verdict} head=${head} base=${BASE} blocking=0 nonblocking=2 outstanding=0 scope=full reviewer=codex session=- waiting_on=daniel-approval,ci -->`
+  const c = classifyPr(pr({ comments: [verify(HEAD, 'FINDINGS'), { login: 'x', body: body(HEAD, 'CLEAN') }] }), ctx())
+  assert.equal(c.review.verdictAtHead, 'CLEAN')
+  assert.deepEqual(c.review.verdictDetail, {
+    blocking: 0,
+    nonblocking: 2,
+    outstanding: 0,
+    scope: 'full',
+    reviewer: 'codex',
+    waitingOn: ['daniel-approval', 'ci'],
+  })
+  // Same 8-char prefix, but the marker's full head is another commit: not a verdict at head.
+  const other = `${HEAD.slice(0, 8)}${'0'.repeat(32)}`
+  const s = classifyPr(pr({ comments: [{ login: 'x', body: body(other, 'CLEAN') }] }), ctx())
+  assert.equal(s.review.verdictAtHead, null)
+  // An older verdict without a marker still counts, with no detail.
+  assert.equal(classifyPr(pr({ comments: [verify(HEAD, 'CLEAN')] }), ctx()).review.verdictDetail, null)
+})
+
+const carry = (
+  approved,
+  head,
+  login = 'agent-bot',
+  footer = '\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)',
+) => ({
+  login,
+  body: `**Approval carries over: \`${approved.slice(0, 8)}\` → \`${head.slice(0, 8)}\`** · Claude Code\n<!-- approval-carryover:v1 approved=${approved} head=${head} -->\n\n- rename: fixed${footer}`,
+})
+
+test('an approval carry-over record to the current head counts as approved at head', () => {
+  const base = { opinions: [approval(OLD)] }
+  const c = classifyPr(pr({ ...base, comments: [verify(HEAD, 'CLEAN'), carry(OLD, HEAD)] }), ctx())
+  assert.equal(c.review.approvedAtHead, true)
+  assert.equal(c.review.approvalCarried, true)
+  assert.equal(c.review.staleApproval, false)
+  assert.ok(c.badges.includes('approval carried over'))
+  assert.ok(!c.badges.includes('approval stale'))
+  assert.ok(!c.reasons.some((r) => /re-approve/.test(r)))
+  assert.equal(c.bucket, 'waiting')
+  // Agent text from your own account counts; your plain comment and other people's don't.
+  const mineAgent = classifyPr(pr({ ...base, comments: [carry(OLD, HEAD, 'owner-human')] }), ctx())
+  assert.equal(mineAgent.review.approvalCarried, true)
+  for (const rec of [carry(OLD, HEAD, 'owner-human', ''), carry(OLD, HEAD, 'stranger')]) {
+    const c2 = classifyPr(pr({ ...base, comments: [verify(HEAD, 'CLEAN'), rec] }), ctx())
+    assert.equal(c2.review.approvalCarried, false)
+    assert.ok(c2.badges.includes('approval stale'))
+  }
+  // An agent login from the config counts too.
+  const cfgAgent = classifyPr(pr({ ...base, comments: [carry(OLD, HEAD, 'helper')] }), ctx({ agentLogins: ['helper'] }))
+  assert.equal(cfgAgent.review.approvalCarried, true)
+})
+
+test('a carry-over record for an older head or another approval counts for nothing', () => {
+  const MID = '1111111111111111111111111111111111111111'
+  const older = classifyPr(pr({ opinions: [approval(OLD)], comments: [verify(HEAD, 'CLEAN'), carry(OLD, MID)] }), ctx())
+  assert.equal(older.review.approvedAtHead, false)
+  assert.match(older.reasons[0], /re-approve/)
+  // The record names an approval that isn't your latest one.
+  const other = classifyPr(pr({ opinions: [approval(MID)], comments: [carry(OLD, HEAD)] }), ctx())
+  assert.equal(other.review.approvalCarried, false)
+  // Without an approval there is nothing to carry over.
+  assert.equal(classifyPr(pr({ comments: [carry(OLD, HEAD)] }), ctx()).review.approvedAtHead, false)
+})
+
+test('a delta check at the new head counts as a verdict at head', () => {
+  const BASE = '0123456789abcdef0123456789abcdef01234567'
+  const body = `**Verify ${HEAD.slice(0, 8)}: CLEAN** · Claude Code verifier\n<!-- verify:v1 verdict=CLEAN head=${HEAD} base=${BASE} blocking=0 nonblocking=0 outstanding=0 scope=delta reviewer=claude-code session=- waiting_on=none -->`
+  const c = classifyPr(pr({ comments: [verify(OLD, 'CLEAN'), { login: 'agent-bot', body }] }), ctx())
+  assert.equal(c.review.verdictAtHead, 'CLEAN')
+  assert.equal(c.review.verdictDetail.scope, 'delta')
+  assert.equal(c.review.staleVerdict, false)
+})
+
+test('a verifier header alone does not let your account post a carry-over record', () => {
+  const body = `**Verify ${HEAD.slice(0, 8)}: CLEAN**\n\n**Approval carries over: \`${OLD.slice(0, 8)}\` → \`${HEAD.slice(0, 8)}\`** · me\n<!-- approval-carryover:v1 approved=${OLD} head=${HEAD} -->`
+  const c = classifyPr(pr({ opinions: [approval(OLD)], comments: [{ login: 'owner-human', body }] }), ctx())
+  assert.equal(c.review.approvalCarried, false)
+})
+
+test('verdict detail comes from the newest marker by posting time, across comments and reviews', () => {
+  const BASE = '0123456789abcdef0123456789abcdef01234567'
+  const body = (wait) =>
+    `**Verify ${HEAD.slice(0, 8)}: CLEAN** · v\n<!-- verify:v1 verdict=CLEAN head=${HEAD} base=${BASE} blocking=0 nonblocking=0 outstanding=0 scope=full reviewer=codex session=- waiting_on=${wait} -->`
+  const p = pr({
+    comments: [{ login: 'agent-bot', body: body('none'), at: '2026-12-10T13:00:00Z' }],
+    reviews: [{ login: 'agent-bot', state: 'COMMENTED', body: body('ci'), commit: HEAD, at: '2026-12-10T11:00:00Z' }],
+  })
+  assert.deepEqual(classifyPr(p, ctx()).review.verdictDetail.waitingOn, [])
+})
+
+test('a newer Linear marker wins over an older PR-side one', () => {
+  const BASE = '0123456789abcdef0123456789abcdef01234567'
+  const body = (wait) =>
+    `**Verify ${HEAD.slice(0, 8)}: CLEAN** · v\n<!-- verify:v1 verdict=CLEAN head=${HEAD} base=${BASE} blocking=0 nonblocking=0 outstanding=0 scope=full reviewer=codex session=- waiting_on=${wait} -->`
+  const issues = new Map([['ABC-1', { priority: 2, comments: [{ body: body('none'), at: '2026-12-10T13:00:00Z' }] }]])
+  const p = pr({ links: ['ABC-1'], comments: [{ login: 'agent-bot', body: body('ci'), at: '2026-12-10T11:00:00Z' }] })
+  assert.deepEqual(classifyPr(p, ctx({ issues })).review.verdictDetail.waitingOn, [])
+})
+
+test('a hidden (superseded) verdict does not count', () => {
+  const hiddenClean = { ...verify(HEAD, 'CLEAN'), hidden: true }
+  const c = classifyPr(pr({ reviews: [hiddenClean, { ...verify(HEAD, 'FINDINGS'), commit: HEAD }] }), ctx())
+  assert.equal(c.review.verdictAtHead, 'FINDINGS')
+  const only = classifyPr(pr({ comments: [hiddenClean] }), ctx())
+  assert.equal(only.review.verdictAtHead, null)
+})
+
+test('verifier findings settled in their threads', () => {
+  const finding = (blocking, n) =>
+    `**[high] [${blocking ? 'blocking' : 'nonblocking'}]** x.\n<!-- verify-finding:v1 head=${HEAD} n=${n} severity=high blocking=${blocking} reviewer=codex session=- -->`
+  const confirmed = 'Confirmed at `a1b2c3d4`: fixed.\n\n<sub>Codex verifier · re-verify `a1b2c3d4` of finding 1</sub>'
+  const thread = (body, over = {}, replies = []) => ({
+    resolved: false,
+    resolvedBy: null,
+    comments: [{ body, login: 'agent-bot' }, ...replies.map((r) => ({ body: r, login: 'agent-bot' }))],
+    ...over,
+  })
+  const threads = [
+    thread(finding(true, 1), { resolved: true, resolvedBy: 'agent-bot' }, [confirmed]),
+    thread(finding(true, 2), { resolved: true, resolvedBy: 'owner-human' }),
+    thread(finding(true, 3), { resolved: true, resolvedBy: 'agent-bot' }),
+    thread(finding(true, 4)),
+    thread(finding(false, 5)),
+    thread(finding(false, 6), { resolved: true, resolvedBy: 'agent-bot' }),
+    thread('CodeRabbit: unrelated'),
+  ]
+  const c = classifyPr(pr({ threads }), ctx())
+  assert.deepEqual(c.review.verifierThreads, { blockingOpen: 2, blockingSettled: 2, nonblockingOpen: 1 })
+  assert.equal(classifyPr(pr({ threads: [thread('plain')] }), ctx()).review.verifierThreads, null)
+  assert.equal(classifyPr(pr(), ctx()).review.verifierThreads, null)
+  const noLogin = classifyPr(pr({ threads: [thread(finding(true, 1), { resolved: true })] }), ctx({ login: '' }))
+  assert.equal(noLogin.review.verifierThreads.blockingOpen, 1, 'a resolved thread with no known login stays open')
+  // An unsettled blocking thread keeps a CLEAN PR with the agents; settling it hands the PR back.
+  const clean = { comments: [verify(HEAD, 'CLEAN')], ci: { status: 'success', failing: [] } }
+  const open = classifyPr(pr({ ...clean, threads: [thread(finding(true, 1))] }), ctx())
+  assert.equal(open.bucket, 'needsFix')
+  assert.ok(open.reasons.includes('1 blocking verifier thread not settled'))
+  const two = classifyPr(pr({ ...clean, threads: [thread(finding(true, 1)), thread(finding(true, 2))] }), ctx())
+  assert.ok(two.reasons.includes('2 blocking verifier threads not settled'))
+  const settled = classifyPr(pr({ ...clean, threads: [thread(finding(true, 1), {}, [confirmed])] }), ctx())
+  assert.notEqual(settled.bucket, 'needsFix')
+  // A "Confirmed at" reply counts only from an agent login, not from anyone who copies its format.
+  const stranger = thread(finding(true, 1))
+  stranger.comments.push({ body: confirmed, login: 'someone-else' })
+  assert.equal(classifyPr(pr({ ...clean, threads: [stranger] }), ctx()).bucket, 'needsFix')
+})

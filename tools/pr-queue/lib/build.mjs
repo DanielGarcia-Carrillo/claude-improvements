@@ -78,6 +78,7 @@ export function assemble({ cfg, prs, linearIssues, refs, sessions, snoozes = {},
       links: [...links],
       prRefs: [...prRefs],
       verifierLabels: c.review.verdictLabels,
+      verifierWaitingOn: c.review.verdictDetail?.waitingOn || [],
       ...c,
     }
   })

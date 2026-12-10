@@ -8,7 +8,7 @@ import { test } from 'node:test'
 
 import { fetchInputs } from '../lib/build.mjs'
 import { ciStatus } from '../lib/ci.mjs'
-import { filterCi, makeGh, mapLimit, normalizePr, resolveRefs, searchPrs } from '../lib/github.mjs'
+import { completeThreads, filterCi, makeGh, mapLimit, normalizePr, resolveRefs, searchPrs } from '../lib/github.mjs'
 import { fetchLinear, makeLinear } from '../lib/linear.mjs'
 
 const NOW = Date.parse('2026-12-09T12:00:00Z')
@@ -143,6 +143,57 @@ test('normalizePr flattens the GraphQL shape', () => {
   assert.deepEqual(pr.opinions, [{ state: 'APPROVED', login: 'owner-human', commit: 'abc123' }])
   assert.equal(pr.reviews[0].body, 'inline', 'an inline-only review takes its first comment as the body')
   assert.deepEqual(pr.comments, [{ body: '', login: 'c', at: '2026-12-02T02:00:00Z' }])
+  const hidden = normalizePr(
+    rawPr(8, {
+      reviews: { nodes: [{ state: 'COMMENTED', body: 'r', isMinimized: true, author: { login: 'r' } }] },
+      comments: { nodes: [{ body: 'c', isMinimized: true, author: { login: 'c' } }] },
+    }),
+    { now: NOW },
+  )
+  assert.equal(hidden.reviews[0].hidden, true, 'a minimized review is marked hidden')
+  const c = (body, login) => ({ body, author: login ? { login } : null })
+  const threaded = normalizePr(
+    rawPr(9, {
+      reviewThreads: {
+        nodes: [
+          {
+            isResolved: true,
+            resolvedBy: { login: 'owner-human' },
+            root: { nodes: [c('f', 'agent')] },
+            replies: { pageInfo: { hasPreviousPage: false }, nodes: [c('f', 'agent'), c(null, null)] },
+          },
+          { isResolved: false, resolvedBy: null, root: null, replies: null },
+          // The newest replies don't reach the root: the root goes in front of them.
+          {
+            isResolved: false,
+            root: { nodes: [c('root', 'agent')] },
+            replies: { pageInfo: { hasPreviousPage: true }, nodes: [c('newest', 'x')] },
+          },
+          // Older replies fetched in full fill the gap, root first.
+          {
+            isResolved: false,
+            root: { nodes: [c('root', 'agent')] },
+            replies: { pageInfo: { hasPreviousPage: true }, nodes: [c('newest', 'x')] },
+            older: [c('root', 'agent'), c('middle', 'y')],
+            complete: true,
+          },
+        ],
+      },
+    }),
+    { now: NOW },
+  )
+  assert.deepEqual(
+    threaded.threads.map((t) => [t.resolved, t.resolvedBy, t.comments.map((x) => x.body)]),
+    [
+      [true, 'owner-human', ['f', '']],
+      [false, null, []],
+      [false, null, ['root', 'newest']],
+      [false, null, ['root', 'middle', 'newest']],
+    ],
+  )
+  assert.equal(threaded.threads[0].comments[1].login, undefined)
+  assert.deepEqual(normalizePr(rawPr(10), { now: NOW }).threads, [])
+  assert.equal(hidden.comments[0].hidden, true, 'a minimized comment is marked hidden')
   assert.equal(pr.headCommittedAt, '2026-12-01T23:00:00Z')
   assert.deepEqual(pr.ci, { status: 'none', failing: [] })
 
@@ -361,7 +412,9 @@ test('fetchLinear pages open issues and lets detail records win', async () => {
               { type: 'related', relatedIssue: null },
             ],
           },
-          comments: { nodes: [{ body: '**Verify abc1234: CLEAN**' }, { body: null }] },
+          comments: {
+            nodes: [{ body: '**Verify abc1234: CLEAN**', createdAt: '2026-12-02T01:00:00Z' }, { body: null }],
+          },
           project: { name: 'Proj' },
           projectMilestone: { name: 'M1', targetDate: null, sortOrder: 3 },
         }),
@@ -375,7 +428,10 @@ test('fetchLinear pages open issues and lets detail records win', async () => {
   assert.equal(one.parent, 'ABC-9')
   assert.deepEqual(one.children, ['ABC-4'])
   assert.deepEqual(one.relations, [{ type: 'blocks', id: 'ABC-2' }])
-  assert.deepEqual(one.comments, ['**Verify abc1234: CLEAN**', ''])
+  assert.deepEqual(one.comments, [
+    { body: '**Verify abc1234: CLEAN**', at: '2026-12-02T01:00:00Z' },
+    { body: '', at: null },
+  ])
   assert.deepEqual(one.milestone, { name: 'M1', targetDate: null, sortOrder: 3 })
   assert.equal(out.get('ABC-2').priority, 0)
   assert.equal(out.get('ABC-2').milestone, null)
@@ -420,4 +476,82 @@ test('fetchInputs gathers PRs, references and Linear issues, and warns on failur
   assert.match(noKey.warnings.join('\n'), /No Linear key in keychain item "TEST_KEY"/)
   const noTeams = await fetchInputs({ ...inputsCfg, linearTeams: [] }, { gh, linear: null })
   assert.match(noTeams.warnings.join('\n'), /No linearTeams configured/)
+})
+
+test('completeThreads pages older threads and only the replies that could settle a blocker', async () => {
+  const HEAD40 = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678'
+  const finding = (blocking) =>
+    `**[high]** x.\n<!-- verify-finding:v1 head=${HEAD40} n=1 severity=high blocking=${blocking} reviewer=codex session=- -->`
+  const confirmed = 'Confirmed at `a1b2c3d4`: ok.\n<sub>Codex verifier · re-verify `a1b2c3d4` of finding 1</sub>'
+  const thread = (id, rootBody, over = {}) => ({
+    id,
+    isResolved: false,
+    root: { nodes: [{ body: rootBody }] },
+    replies: { pageInfo: { hasPreviousPage: true, startCursor: `${id}-c` }, nodes: [{ body: 'newest' }] },
+    ...over,
+  })
+  const raw = {
+    id: 'PR_1',
+    reviewThreads: {
+      pageInfo: { hasPreviousPage: true, startCursor: 'p1' },
+      nodes: [
+        thread('T_open', finding(true)),
+        thread('T_nonblocking', finding(false)),
+        thread('T_resolved', finding(true), { isResolved: true }),
+        thread('T_confirmed', finding(true), {
+          replies: { pageInfo: { hasPreviousPage: true, startCursor: 'x' }, nodes: [{ body: confirmed }] },
+        }),
+        thread('T_plain', 'CodeRabbit says hi'),
+      ],
+    },
+  }
+  const calls = []
+  const gh = async (query, vars) => {
+    calls.push(vars)
+    if (query.includes('PullRequestReviewThread')) {
+      const first = vars.before === 'T_open-c'
+      return {
+        data: {
+          node: {
+            comments: first
+              ? { pageInfo: { hasPreviousPage: true, startCursor: 'T_open-b' }, nodes: [{ body: 'middle' }] }
+              : { pageInfo: { hasPreviousPage: false }, nodes: [{ body: finding(true) }] },
+          },
+        },
+      }
+    }
+    const first = vars.before === 'p1'
+    return {
+      data: {
+        node: {
+          reviewThreads: first
+            ? { pageInfo: { hasPreviousPage: true, startCursor: 'p0' }, nodes: [thread('T_old1', 'plain')] }
+            : { pageInfo: { hasPreviousPage: false }, nodes: [thread('T_old0', 'plain')] },
+        },
+      },
+    }
+  }
+  await completeThreads(gh, raw)
+  assert.deepEqual(
+    raw.reviewThreads.nodes.map((t) => t.id),
+    ['T_old0', 'T_old1', 'T_open', 'T_nonblocking', 'T_resolved', 'T_confirmed', 'T_plain'],
+  )
+  const replyCalls = calls.filter((v) => String(v.id).startsWith('T_'))
+  assert.deepEqual(
+    replyCalls.map((v) => v.id),
+    ['T_open', 'T_open'],
+    'older replies only for the open blocking thread',
+  )
+  const open = raw.reviewThreads.nodes[2]
+  assert.equal(open.complete, true)
+  const pr = normalizePr({ ...rawPr(11), reviewThreads: raw.reviewThreads }, { now: NOW })
+  assert.deepEqual(
+    pr.threads[2].comments.map((x) => x.body),
+    [finding(true), 'middle', 'newest'],
+  )
+  // A PR without threads, or a page the API drops, stops cleanly.
+  await completeThreads(gh, {})
+  const dropped = { id: 'PR_2', reviewThreads: { pageInfo: { hasPreviousPage: true, startCursor: 'z' }, nodes: [] } }
+  await completeThreads(async () => ({ data: { node: null } }), dropped)
+  assert.deepEqual(dropped.reviewThreads.nodes, [])
 })

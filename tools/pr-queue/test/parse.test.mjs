@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { parseGithubRefs, parseIssueKeys, parseVerdicts, prKeyFromUrl, shaMatches } from '../lib/parse.mjs'
+import {
+  isVerifierConfirmation,
+  parseApprovalCarryovers,
+  parseFindingMarker,
+  parseGithubRefs,
+  parseIssueKeys,
+  parseVerdicts,
+  prKeyFromUrl,
+  shaMatches,
+} from '../lib/parse.mjs'
 import { HEAD } from './fixtures.mjs'
 
 test('verdicts: bold header with a verifier label', () => {
@@ -114,4 +123,131 @@ test('Markdown link labels are dropped however long they are', () => {
   parseGithubRefs(`${'\\'.repeat(50_000)}[${'\\['.repeat(30_000)}](http://x)`, self)
   parseGithubRefs(`[a](http://${'y'.repeat(100_000)}`, self)
   assert.ok(Date.now() - t < 500)
+})
+
+const FULL = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678'
+const BASE = '0123456789abcdef0123456789abcdef01234567'
+const marker = (over = '') =>
+  `<!-- verify:v1 verdict=FINDINGS head=${FULL} base=${BASE} blocking=2 nonblocking=3 outstanding=1 scope=delta reviewer=codex session=- waiting_on=findings,ci${over} -->`
+
+test('verdicts: a verify:v1 marker on the next line adds head, counts and gates', () => {
+  const body = `**Verify a1b2c3d4: FINDINGS** · Codex verifier\n${marker()}\n**2 blocking** · 3 nonblocking`
+  assert.deepEqual(parseVerdicts(body), [
+    {
+      sha: 'a1b2c3d4',
+      verdict: 'FINDINGS',
+      label: 'Codex verifier',
+      head: FULL,
+      blocking: 2,
+      nonblocking: 3,
+      outstanding: 1,
+      scope: 'delta',
+      reviewer: 'codex',
+      waitingOn: ['findings', 'ci'],
+    },
+  ])
+})
+
+test('verdicts: waiting_on=none is an empty gate list; CRLF line ends work', () => {
+  const body = `**Verify a1b2c3d4: CLEAN** · Claude Code verifier\r\n<!-- verify:v1 verdict=CLEAN head=${FULL} base=${BASE} blocking=0 nonblocking=1 outstanding=0 scope=full reviewer=claude-code session=abc waiting_on=none -->\r\n`
+  const [v] = parseVerdicts(body)
+  assert.equal(v.head, FULL)
+  assert.deepEqual(v.waitingOn, [])
+  assert.equal(v.blocking, 0)
+})
+
+test('verdicts: old and new formats in one body each parse on their own', () => {
+  const body = `**Verify 0123456: CLEAN** · old-verifier\n\nlater:\n**Verify a1b2c3d4: FINDINGS** · new\n${marker()}`
+  const [old, neu] = parseVerdicts(body)
+  assert.deepEqual(old, { sha: '0123456', verdict: 'CLEAN', label: 'old-verifier' })
+  assert.equal(neu.head, FULL)
+})
+
+test('verdicts: a malformed or mismatched marker is ignored and the verdict parses as before', () => {
+  const plain = { sha: 'a1b2c3d4', verdict: 'FINDINGS', label: 'v' }
+  const cases = [
+    marker().replace(FULL, 'a1b2c3d4'), // head not a full sha
+    marker().replace(FULL, BASE), // head names another commit
+    marker().replace('verdict=FINDINGS', 'verdict=CLEAN'), // contradicts line 1
+    marker().replace('blocking=2', 'blocking=two'),
+    marker().replace('scope=delta', 'scope=partial'),
+    marker(' waiting_on=ci'), // duplicate key
+    marker().replace('findings,ci', 'findings,lunch'),
+    marker().replace('findings,ci', 'none,ci'),
+    marker().replace('verify:v1', 'verify:v2'),
+    marker().replace(' -->', ''), // never closed
+    marker().replace(`head=${FULL} `, ''), // no head
+  ]
+  for (const m of cases) assert.deepEqual(parseVerdicts(`**Verify a1b2c3d4: FINDINGS** · v\n${m}`), [plain], m)
+  // The marker must be on the very next line.
+  assert.deepEqual(parseVerdicts(`**Verify a1b2c3d4: FINDINGS** · v\n\n${marker()}`), [plain])
+})
+
+test('verdicts: a marker missing optional keys leaves them null', () => {
+  const [v] = parseVerdicts(`**Verify a1b2c3d4: CLEAN**\n<!-- verify:v1 head=${FULL} -->`)
+  assert.deepEqual(
+    [v.head, v.blocking, v.nonblocking, v.outstanding, v.scope, v.reviewer, v.waitingOn],
+    [FULL, null, null, null, null, null, null],
+  )
+})
+
+test('approval carry-over records: header plus marker, both shas checked', () => {
+  const A = '0f0e0d0c0b0a09080706050403020100ffeeddcc'
+  const rec = (a = A, h = FULL, arrow = '→') =>
+    `**Approval carries over: \`${A.slice(0, 8)}\` ${arrow} \`${FULL.slice(0, 8)}\`** · Codex\n<!-- approval-carryover:v1 approved=${a} head=${h} -->\n\n- item`
+  assert.deepEqual(parseApprovalCarryovers(rec()), [{ approved: A, head: FULL }])
+  assert.deepEqual(parseApprovalCarryovers(rec(A, FULL, '->')), [{ approved: A, head: FULL }])
+  assert.deepEqual(parseApprovalCarryovers(rec(A.toUpperCase())), [{ approved: A, head: FULL }])
+  // A marker that disagrees with the header, is short, or is missing counts for nothing.
+  assert.deepEqual(parseApprovalCarryovers(rec(A, BASE)), [])
+  assert.deepEqual(parseApprovalCarryovers(rec(A.slice(0, 8))), [])
+  assert.deepEqual(parseApprovalCarryovers(rec().replace(/\n<!--.*-->/, '')), [])
+  assert.deepEqual(parseApprovalCarryovers('See **Approval carries over: `0f0e0d0c` → `a1b2c3d4`**'), [])
+  assert.deepEqual(parseApprovalCarryovers(null), [])
+})
+
+test('markers: long malformed input parses quickly (no catastrophic backtracking)', () => {
+  const junk = `${'a='.repeat(5000)} ${'b '.repeat(20000)}`
+  const t = Date.now()
+  parseVerdicts(`**Verify a1b2c3d4: CLEAN**\n<!-- verify:v1 ${junk}`)
+  parseApprovalCarryovers(`**Approval carries over: \`0f0e0d0c\` → \`a1b2c3d4\`**\n<!-- approval-carryover:v1 ${junk}`)
+  assert.ok(Date.now() - t < 500)
+  // A pair without `=` makes the marker malformed.
+  assert.deepEqual(parseVerdicts(`**Verify a1b2c3d4: CLEAN**\n<!-- verify:v1 head=${FULL} junk -->`), [
+    { sha: 'a1b2c3d4', verdict: 'CLEAN', label: null },
+  ])
+})
+
+test('verify-finding markers on inline findings', () => {
+  const inline = (rest) =>
+    `**[high] [blocking]** Breaks on empty input.\n<!-- verify-finding:v1 head=${HEAD} ${rest} -->\n\n**Fails when:** x.`
+  assert.deepEqual(parseFindingMarker(inline('n=2 severity=high blocking=true reviewer=codex session=-')), {
+    head: HEAD,
+    n: 2,
+    severity: 'high',
+    blocking: true,
+    reviewer: 'codex',
+  })
+  assert.equal(parseFindingMarker(inline('n=1 severity=low blocking=false')).blocking, false)
+  assert.equal(parseFindingMarker(inline('n=1 severity=low blocking=false')).reviewer, null)
+  for (const bad of [
+    'n=x severity=low blocking=false',
+    'n=1 severity=urgent blocking=false',
+    'n=1 severity=low blocking=yes',
+    'n=1 n=2 severity=low blocking=true',
+    'severity=low blocking=true',
+  ])
+    assert.equal(parseFindingMarker(inline(bad)), null, bad)
+  assert.equal(parseFindingMarker('<!-- verify-finding:v1 head=abc n=1 severity=low blocking=true -->'), null)
+  assert.equal(parseFindingMarker('**[high] [blocking]** no marker'), null)
+  assert.equal(parseFindingMarker(null), null)
+})
+
+test('a "Confirmed at" reply counts only with its verifier provenance line', () => {
+  const sub = '<sub>Codex verifier · re-verify `a1b2c3d4` of finding 2</sub>'
+  assert.equal(isVerifierConfirmation(`Confirmed at \`a1b2c3d4\`: the guard is in.\n\n${sub}`), true)
+  assert.equal(isVerifierConfirmation('Confirmed at `a1b2c3d4`: looks fine.'), false)
+  assert.equal(isVerifierConfirmation(`Fixed in \`a1b2c3d4\`.\n\n${sub}`), false)
+  assert.equal(isVerifierConfirmation('Confirmed at `a1b2c3d4`.\n<sub>Claude Code implementer</sub>'), false)
+  assert.equal(isVerifierConfirmation(undefined), false)
 })
