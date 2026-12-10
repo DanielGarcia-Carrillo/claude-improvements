@@ -39,6 +39,7 @@ Every agent verifier, Claude or Codex, records its review in this format. It goe
 **<n> outstanding blocking comments**
 <n> nonblocking (<n> medium, <n> low, <n> nit)
 Earlier comments: <none outstanding | n outstanding>
+
 **Action items to merge:** <nothing this verifier can see, or the list below>
 - <gate>: <its state, about 10 words>
 
@@ -123,14 +124,14 @@ Run by this verifier in a detached worktree at `<short head>`.
   Then split the captured text on spaces into pairs matching `^([a-z_]+)=(\S+)$`. Checking the pairs in code rather than with a repeated group keeps the match linear.
 
 - Lines 3 to 5 are the counts, one per line, for people. The first counts unresolved blocking findings, new or outstanding from an earlier verify.
-- Line 6, **Action items to merge**, lists every gate still open at this head, whoever owns it, one list item per gate:
+- After a blank line, so it stands apart from the counts, **Action items to merge** lists every gate still open at this head, whoever owns it, one list item per gate:
   - this review's blocking findings, and outstanding earlier comments;
   - Daniel's approval or re-approval (say whether a change since his approval looks material);
   - the PM's ADR approval;
   - required CI that is pending, failing or not yet run (a draft skips some jobs);
   - a merge conflict, an unmerged stacked parent, or an explicit hold.
 
-  Check them at posting time (`gh pr view <n> --json reviewDecision,reviews,mergeable,statusCheckRollup`, `gt parent`). Give each one's state in a few words, such as "CI: 2 of 9 required checks pending". Write "nothing this verifier can see" on line 6 only when none is open. The marker's `waiting_on` names the same gates from this fixed list: `findings`, `comments`, `daniel-approval`, `adr-approval`, `ci`, `conflict`, `parent`, `hold`, or `none`.
+  Check them at posting time (`gh pr view <n> --json reviewDecision,reviews,mergeable,statusCheckRollup`, `gt parent`). Give each one's state in a few words, such as "CI: 2 of 9 required checks pending". Write "nothing this verifier can see" on that line only when none is open. The marker's `waiting_on` names the same gates from this fixed list: `findings`, `comments`, `daniel-approval`, `adr-approval`, `ci`, `conflict`, `parent`, `hold`, or `none`.
 
 **Length.** Everything outside the `<details>` blocks stays under about 25 lines and 2,000 characters, however many findings there are. Nobody should have to scroll past a review to reach the next comment. When the visible part runs over, shorten the sentences or move the text into a `<details>` block; never drop a finding or a gate to make it fit.
 
@@ -163,6 +164,7 @@ Linear doesn't render `<details>` or hidden comments, so the verdict there is sh
 **<n> outstanding blocking comments**
 <n> nonblocking
 Earlier comments: <none outstanding | n outstanding>
+
 **Action items to merge:** <nothing this verifier can see, or the list below>
 - <gate>: <its state>
 
