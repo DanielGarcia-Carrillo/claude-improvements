@@ -85,8 +85,8 @@ A PR lands in the first bucket that matches:
 
    **Snooze** hides a PR until it gets a new commit.
 
-2. **Needs fixes (agents):** a verifier found issues at the head, CI fails (drafts excluded),
-   it has a merge conflict, you requested changes, or your comment has no agent reply yet.
+2. **Needs fixes (agents):** a verifier found issues at the head or a blocking verifier thread
+   isn't settled, CI fails (drafts excluded), it has a merge conflict, you requested changes, or your comment has no agent reply yet.
 3. **Needs agent review:** no independent review at the head. This is never your review: an
    independent review is a verifier verdict naming the head commit, or a CodeRabbit or
    Copilot review of it.
@@ -109,8 +109,9 @@ The review column counts them from the PR's review threads: blocking findings st
 blocking findings settled in their thread, and nonblocking findings still open. A blocking
 finding is settled when you resolved its thread, or when the verifier replied "Confirmed at"
 with its `<sub>` provenance line; a thread an agent resolved without that reply stays open,
-since all agents resolve as the same bot. These counts are shown for information only: the
-verdict still comes from the newest verify review at the head.
+since all agents resolve as the same bot. A blocking finding that isn't settled keeps the PR in
+"Needs fixes", even when the newest verdict is CLEAN. The verdict itself still comes from the
+newest verify review at the head.
 
 **Approval carry-over:** when your approval covers a later head because the new commits only
 address your feedback, an agent records it in a PR comment that starts with

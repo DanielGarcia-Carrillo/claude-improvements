@@ -380,4 +380,13 @@ test('verifier findings settled in their threads', () => {
   assert.equal(classifyPr(pr(), ctx()).review.verifierThreads, null)
   const noLogin = classifyPr(pr({ threads: [thread(finding(true, 1), { resolved: true })] }), ctx({ login: '' }))
   assert.equal(noLogin.review.verifierThreads.blockingOpen, 1, 'a resolved thread with no known login stays open')
+  // An unsettled blocking thread keeps a CLEAN PR with the agents; settling it hands the PR back.
+  const clean = { comments: [verify(HEAD, 'CLEAN')], ci: { status: 'success', failing: [] } }
+  const open = classifyPr(pr({ ...clean, threads: [thread(finding(true, 1))] }), ctx())
+  assert.equal(open.bucket, 'needsFix')
+  assert.ok(open.reasons.includes('1 blocking verifier thread not settled'))
+  const two = classifyPr(pr({ ...clean, threads: [thread(finding(true, 1)), thread(finding(true, 2))] }), ctx())
+  assert.ok(two.reasons.includes('2 blocking verifier threads not settled'))
+  const settled = classifyPr(pr({ ...clean, threads: [thread(finding(true, 1), {}, [confirmed])] }), ctx())
+  assert.notEqual(settled.bucket, 'needsFix')
 })

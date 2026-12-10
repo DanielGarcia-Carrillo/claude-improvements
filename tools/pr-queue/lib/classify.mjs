@@ -280,7 +280,11 @@ export function classifyPr(pr, ctx) {
 
   const reasons = []
   let bucket
-  const readyForYou = !pr.isDraft && r.reviewedAtHead && r.verdictAtHead !== 'FINDINGS' && !ciFailing && !conflict
+  // A blocking verifier finding whose thread isn't settled keeps the PR with the agents, even
+  // when the newest verdict is CLEAN.
+  const openBlocking = r.verifierThreads?.blockingOpen || 0
+  const readyForYou =
+    !pr.isDraft && r.reviewedAtHead && r.verdictAtHead !== 'FINDINGS' && !openBlocking && !ciFailing && !conflict
   // Your comment is the newest thing on the PR: whatever was requested of you, agents answer first.
   const yourTurn = !r.awaitingAgent
   // On someone else's repository (an upstream PR) the reply you wait for is a maintainer's.
@@ -292,10 +296,12 @@ export function classifyPr(pr, ctx) {
   if (own && readyForYou && yourTurn) reasons.push('needs your go (your account)')
 
   if (reasons.length) bucket = ctx.snoozes?.[pr.key] === pr.headSha ? 'snoozed' : 'needsYou'
-  else if (r.verdictAtHead === 'FINDINGS' || ciFailing || conflict || r.changesRequested || agentsOwe) {
+  else if (r.verdictAtHead === 'FINDINGS' || openBlocking || ciFailing || conflict || r.changesRequested || agentsOwe) {
     bucket = 'needsFix'
     if (agentsOwe) reasons.push('your comment has no agent reply yet')
     if (r.verdictAtHead === 'FINDINGS') reasons.push('verifier found issues at head')
+    if (openBlocking)
+      reasons.push(`${openBlocking} blocking verifier ${openBlocking === 1 ? 'thread' : 'threads'} not settled`)
     if (r.changesRequested) reasons.push('you requested changes')
     if (ciFailing) reasons.push(`CI failing: ${pr.ci.failing.slice(0, 3).join(', ')}`)
     if (conflict) reasons.push('merge conflict')
