@@ -155,6 +155,17 @@ function reviewCell(p) {
         r.verdictLabels.length ? h('span', { class: 'sub' }, ` · ${r.verdictLabels.join(', ')}`) : null,
       ),
     )
+  const d = r.verdictDetail
+  if (d) {
+    const counts = [
+      d.blocking !== null ? `${d.blocking} blocking` : null,
+      d.nonblocking !== null ? `${d.nonblocking} nonblocking` : null,
+      d.outstanding ? `${d.outstanding} outstanding` : null,
+      d.scope === 'delta' ? 'delta' : null,
+    ].filter(Boolean)
+    if (counts.length) out.push(h('div', { class: 'sub' }, counts.join(' · ')))
+    if (d.waitingOn?.length) out.push(h('div', { class: 'sub' }, `left: ${d.waitingOn.join(', ')}`))
+  }
   for (const b of r.botReviewsAtHead)
     out.push(
       h(

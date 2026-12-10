@@ -115,3 +115,69 @@ test('Markdown link labels are dropped however long they are', () => {
   parseGithubRefs(`[a](http://${'y'.repeat(100_000)}`, self)
   assert.ok(Date.now() - t < 500)
 })
+
+const FULL = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678'
+const BASE = '0123456789abcdef0123456789abcdef01234567'
+const marker = (over = '') =>
+  `<!-- verify:v1 verdict=FINDINGS head=${FULL} base=${BASE} blocking=2 nonblocking=3 outstanding=1 scope=delta reviewer=codex session=- waiting_on=findings,ci${over} -->`
+
+test('verdicts: a verify:v1 marker on the next line adds head, counts and gates', () => {
+  const body = `**Verify a1b2c3d4: FINDINGS** · Codex verifier\n${marker()}\n**2 blocking** · 3 nonblocking`
+  assert.deepEqual(parseVerdicts(body), [
+    {
+      sha: 'a1b2c3d4',
+      verdict: 'FINDINGS',
+      label: 'Codex verifier',
+      head: FULL,
+      blocking: 2,
+      nonblocking: 3,
+      outstanding: 1,
+      scope: 'delta',
+      reviewer: 'codex',
+      waitingOn: ['findings', 'ci'],
+    },
+  ])
+})
+
+test('verdicts: waiting_on=none is an empty gate list; CRLF line ends work', () => {
+  const body = `**Verify a1b2c3d4: CLEAN** · Claude Code verifier\r\n<!-- verify:v1 verdict=CLEAN head=${FULL} base=${BASE} blocking=0 nonblocking=1 outstanding=0 scope=full reviewer=claude-code session=abc waiting_on=none -->\r\n`
+  const [v] = parseVerdicts(body)
+  assert.equal(v.head, FULL)
+  assert.deepEqual(v.waitingOn, [])
+  assert.equal(v.blocking, 0)
+})
+
+test('verdicts: old and new formats in one body each parse on their own', () => {
+  const body = `**Verify 0123456: CLEAN** · old-verifier\n\nlater:\n**Verify a1b2c3d4: FINDINGS** · new\n${marker()}`
+  const [old, neu] = parseVerdicts(body)
+  assert.deepEqual(old, { sha: '0123456', verdict: 'CLEAN', label: 'old-verifier' })
+  assert.equal(neu.head, FULL)
+})
+
+test('verdicts: a malformed or mismatched marker is ignored and the verdict parses as before', () => {
+  const plain = { sha: 'a1b2c3d4', verdict: 'FINDINGS', label: 'v' }
+  const cases = [
+    marker().replace(FULL, 'a1b2c3d4'), // head not a full sha
+    marker().replace(FULL, BASE), // head names another commit
+    marker().replace('verdict=FINDINGS', 'verdict=CLEAN'), // contradicts line 1
+    marker().replace('blocking=2', 'blocking=two'),
+    marker().replace('scope=delta', 'scope=partial'),
+    marker(' waiting_on=ci'), // duplicate key
+    marker().replace('findings,ci', 'findings,lunch'),
+    marker().replace('findings,ci', 'none,ci'),
+    marker().replace('verify:v1', 'verify:v2'),
+    marker().replace(' -->', ''), // never closed
+    marker().replace(`head=${FULL} `, ''), // no head
+  ]
+  for (const m of cases) assert.deepEqual(parseVerdicts(`**Verify a1b2c3d4: FINDINGS** · v\n${m}`), [plain], m)
+  // The marker must be on the very next line.
+  assert.deepEqual(parseVerdicts(`**Verify a1b2c3d4: FINDINGS** · v\n\n${marker()}`), [plain])
+})
+
+test('verdicts: a marker missing optional keys leaves them null', () => {
+  const [v] = parseVerdicts(`**Verify a1b2c3d4: CLEAN**\n<!-- verify:v1 head=${FULL} -->`)
+  assert.deepEqual(
+    [v.head, v.blocking, v.nonblocking, v.outstanding, v.scope, v.reviewer, v.waitingOn],
+    [FULL, null, null, null, null, null, null],
+  )
+})

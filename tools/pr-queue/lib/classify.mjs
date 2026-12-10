@@ -138,8 +138,21 @@ export function reviewState(pr, ctx) {
       for (const v of parseVerdicts(body)) linearVerdicts.push({ ...v, source: 'issue' })
 
   // A Linear issue can cover several PRs, so its verdicts count only when they name this head.
-  const atHead = [...prVerdicts, ...linearVerdicts].filter((v) => shaMatches(v.sha, head))
+  // A marker's full head sha is preferred over the short one on the verdict line.
+  const atHead = [...prVerdicts, ...linearVerdicts].filter((v) => shaMatches(v.head || v.sha, head))
   const verdictAtHead = atHead.some((v) => v.verdict === 'CLEAN') ? 'CLEAN' : atHead.length ? 'FINDINGS' : null
+  // The details shown come from the newest marker on a verdict that agrees with verdictAtHead.
+  const marked = atHead.filter((v) => v.verdict === verdictAtHead && v.head).at(-1)
+  const verdictDetail = marked
+    ? {
+        blocking: marked.blocking,
+        nonblocking: marked.nonblocking,
+        outstanding: marked.outstanding,
+        scope: marked.scope,
+        reviewer: marked.reviewer,
+        waitingOn: marked.waitingOn,
+      }
+    : null
   const staleVerdict = !verdictAtHead && prVerdicts.length > 0
 
   const botReviewsAtHead = [
@@ -166,6 +179,7 @@ export function reviewState(pr, ctx) {
   return {
     verdictAtHead,
     verdictLabels: [...new Set(atHead.map((v) => v.label).filter(Boolean))],
+    verdictDetail,
     staleVerdict,
     botReviewsAtHead,
     botSkipped,

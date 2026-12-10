@@ -3,6 +3,8 @@
 
 // A verifier verdict is a line that starts with `**Verify <sha>: CLEAN|FINDINGS**`, or the same
 // as a Markdown heading (`# Verify <sha> … CLEAN`). An optional `· <label>` names the verifier.
+// A `verify:v1` marker on the next line adds the full head sha, the finding counts and the gates
+// left before merge; verdicts without one keep only sha, verdict and label.
 const VERIFY = /^(?:\*\*|#{1,6}[ \t]+)Verify[ \t]+([0-9a-f]{7,40})\b([^\n]*)$/gim
 
 export function parseVerdicts(text) {
@@ -21,9 +23,61 @@ export function parseVerdicts(text) {
         : null
     // Some verdicts put a findings count after the dot instead of the verifier's name.
     if (label && (/^\d/.test(label) || /\bfindings?\b/i.test(label))) label = null
-    out.push({ sha: m[1].toLowerCase(), verdict, label })
+    const v = { sha: m[1].toLowerCase(), verdict, label }
+    const marker = parseVerifyMarker(text, m.index + m[0].length, v)
+    out.push(marker ? { ...v, ...marker } : v)
   }
   return out
+}
+
+// The `verify:v1` marker: an HTML comment on the line right after a verdict line, holding
+// `key=value` pairs (see "Verifier evidence comments" in the shared PR guide). Verdicts written
+// before the marker existed have none and parse as before. A marker that is malformed, names
+// another commit or contradicts its verdict line is ignored as a whole, so the dashboard never
+// shows counts it had to guess.
+const MARKER = /^\r?\n[ \t]*<!--[ \t]*verify:v1[ \t]+((?:[a-z_]+=\S+[ \t]*)+)-->[ \t]*(?:\r?\n|$)/
+const GATES = new Set([
+  'findings',
+  'comments',
+  'daniel-approval',
+  'adr-approval',
+  'ci',
+  'conflict',
+  'parent',
+  'hold',
+  'none',
+])
+const COUNT = /^\d{1,6}$/
+
+function parseVerifyMarker(text, end, v) {
+  const m = MARKER.exec(String(text).slice(end, end + 1024))
+  if (!m) return null
+  const kv = new Map()
+  for (const pair of m[1].trim().split(/[ \t]+/)) {
+    const eq = pair.indexOf('=')
+    const key = pair.slice(0, eq)
+    if (kv.has(key)) return null
+    kv.set(key, pair.slice(eq + 1))
+  }
+  const head = kv.get('head')?.toLowerCase()
+  if (!head || !/^[0-9a-f]{40}$/.test(head) || !head.startsWith(v.sha)) return null
+  if (kv.has('verdict') && kv.get('verdict') !== v.verdict) return null
+  const counts = {}
+  for (const key of ['blocking', 'nonblocking', 'outstanding']) {
+    const n = kv.get(key)
+    if (n !== undefined && !COUNT.test(n)) return null
+    counts[key] = n === undefined ? null : Number(n)
+  }
+  const scope = kv.get('scope') ?? null
+  if (scope !== null && scope !== 'full' && scope !== 'delta') return null
+  let waitingOn = null
+  if (kv.has('waiting_on')) {
+    const gates = kv.get('waiting_on').split(',')
+    if (gates.some((g) => !GATES.has(g))) return null
+    if (gates.includes('none') && gates.length > 1) return null
+    waitingOn = gates.filter((g) => g !== 'none')
+  }
+  return { head, ...counts, scope, reviewer: kv.get('reviewer') ?? null, waitingOn }
 }
 
 // True when a (possibly abbreviated) sha names the given full head sha.

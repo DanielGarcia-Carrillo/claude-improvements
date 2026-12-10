@@ -244,3 +244,25 @@ test('approvals, quoted footers and upstream maintainers in the reply rule', asy
     asked.at,
   )
 })
+
+test('a verify:v1 marker gives counts and gates, and its full head decides the match', () => {
+  const BASE = '0123456789abcdef0123456789abcdef01234567'
+  const body = (head, verdict) =>
+    `**Verify ${HEAD.slice(0, 8)}: ${verdict}** · v\n<!-- verify:v1 verdict=${verdict} head=${head} base=${BASE} blocking=0 nonblocking=2 outstanding=0 scope=full reviewer=codex session=- waiting_on=daniel-approval,ci -->`
+  const c = classifyPr(pr({ comments: [verify(HEAD, 'FINDINGS'), { login: 'x', body: body(HEAD, 'CLEAN') }] }), ctx())
+  assert.equal(c.review.verdictAtHead, 'CLEAN')
+  assert.deepEqual(c.review.verdictDetail, {
+    blocking: 0,
+    nonblocking: 2,
+    outstanding: 0,
+    scope: 'full',
+    reviewer: 'codex',
+    waitingOn: ['daniel-approval', 'ci'],
+  })
+  // Same 8-char prefix, but the marker's full head is another commit: not a verdict at head.
+  const other = `${HEAD.slice(0, 8)}${'0'.repeat(32)}`
+  const s = classifyPr(pr({ comments: [{ login: 'x', body: body(other, 'CLEAN') }] }), ctx())
+  assert.equal(s.review.verdictAtHead, null)
+  // An older verdict without a marker still counts, with no detail.
+  assert.equal(classifyPr(pr({ comments: [verify(HEAD, 'CLEAN')] }), ctx()).review.verdictDetail, null)
+})
