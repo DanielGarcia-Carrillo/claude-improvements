@@ -14,7 +14,7 @@ In public repositories the issues are GitHub issues, not Linear. A pull request 
 
 ## Recording an independent review
 
-Before relying on an independent review, verify that the reviewer posted evidence on the PR for the exact head. The reviewer owns the GitHub review or comment and records the full commit SHA, scope, concrete checks or source evidence, and findings with their severity and disposition. If there were zero findings, say so explicitly and describe what was examined. Distinguish reviewer-run checks from the implementer’s results. In private repositories, a session-based reviewer includes their own session ID. Omit internal session IDs from public PRs. For a review service such as CodeRabbit, link its completed, head-specific review. Link the reviewer’s PR record when citing the verdict for readiness or merge. Agent verifiers, Claude or Codex, write that record in the format under “Verifier evidence comments” below.
+Before relying on an independent review, verify that the reviewer posted evidence on the PR for the exact head. The reviewer owns the GitHub review or comment and records the full commit SHA, scope, concrete checks or source evidence, and findings with their severity and disposition. If there were zero findings, say so explicitly and describe what was examined. Distinguish reviewer-run checks from the implementer’s results. In private repositories, a session-based reviewer includes their own session ID. Omit internal session IDs from public PRs. For a review service such as CodeRabbit, link its completed, head-specific review. Link the reviewer’s PR record when citing the verdict for readiness or merge. Agent verifiers, Claude or Codex, write that record as a PR review with inline findings, in the format under “Verifier evidence comments” below.
 
 ### When a CLEAN verdict carries over to a new head
 
@@ -29,9 +29,16 @@ A fix for a blocking (critical or high) finding still needs that verifier, or a 
 
 ## Verifier evidence comments
 
-Every agent verifier, Claude or Codex, records its review in this format. It goes once as a comment on the PR and once as a shorter verdict on the Linear issue, when the work has one. Post both through the `dgc-agent` app. Orchestrators and the PR queue read the first two lines, so keep them exactly as specified. Everything else is for people, who should be able to read the verdict and every finding without expanding anything.
+Every agent verifier, Claude or Codex, records its review in this format. It goes once on the PR, as a GitHub review whose findings are inline comments, and once as a shorter verdict on the Linear issue, when the work has one. Post both through the `dgc-agent` app. Orchestrators and the PR queue read the first two lines of the review body, so keep them exactly as specified. Everything else is for people. They should be able to read the verdict and every finding without expanding anything, and to settle each finding by resolving its thread in GitHub's UI.
 
-### PR comment
+### PR review
+
+Submit one review per verify, through `POST /repos/<owner>/<repo>/pulls/<n>/reviews`, with:
+
+- `commit_id`: the full head SHA you reviewed;
+- `event`: `COMMENT`, never `APPROVE` or `REQUEST_CHANGES`, so that a bot's review never looks like an approval gate;
+- `body`: the record below;
+- `comments`: one inline comment for each new finding on a line the PR changed.
 
 ````markdown
 **Verify <short-sha>: <CLEAN|FINDINGS>** · <Claude Code|Codex> verifier
@@ -48,37 +55,26 @@ Earlier comments: <none outstanding | n outstanding>
 
 ### Findings
 
+Reply in each finding's thread below, and resolve it when settled.
+
 1. **[<severity>] [blocking]** `<path>:<line>`: <what is wrong, one sentence>.
-   - **Fails when:** <concrete scenario>.
-   - **Fix:** <suggested fix>.
-2. **[<severity>] [nonblocking]** `<path>:<line>`: <what is wrong, one sentence>.
-3. **[<severity>] [nonblocking]** `<path>:<line>`: <one sentence> (still open from verify `<short>`).
+2. **[<severity>] [nonblocking]** `<path>:<line>`: <one sentence> ([open since `<short>`](<thread link>)).
+3. **[<severity>] [nonblocking]** `<path or PR body>`: <one sentence>. Not on a changed line, so details below.
 
-<details><summary>Details for findings 2–3</summary>
+<details><summary>Details for finding 3</summary>
 
-2. **Fails when:** <concrete scenario>. **Fix:** <suggested fix, or the disposition>.
-3. <longer explanation, only if one line wasn't enough>.
+3. **Fails when:** <concrete scenario>. **Fix:** <suggested fix, or the disposition>.
 
 </details>
 
 ### Earlier comments
 
-**Outstanding: <none | n, listed below>.**
+**Outstanding: <none | n>.** Unresolved threads: <none | n, as links: [finding 2](<link>), [CodeRabbit: <short title>](<link>)>.
 
-| # | From | Comment | Status |
-|---|---|---|---|
-| 2 | verify `<short>` | [medium] <short title> | **Deferred**: <task link> |
-| 3 | verify `<short>` | [nit] <short title> | **Accepted as is**: <why that's justified> |
-| – | Daniel, review | "<short quote>" | **Answered**: <how> |
-| – | CodeRabbit | <short title> | **Outstanding**: <who owes what> |
-
-<details><summary><n> fixed since the last verify</summary>
-
-| # | From | Comment | Fixed in |
-|---|---|---|---|
-| 1 | verify `<short>` | [low] <short title> | `<short>` |
-
-</details>
+| From | Comment | Status |
+|---|---|---|
+| Daniel, review | "<short quote>" | **Answered**: <how> |
+| verify `<short>`, finding 3 | [medium] <short title> | **Deferred**: <task link> |
 
 <details><summary><b>Input that shaped this review</b>: <gist in a few words></summary>
 
@@ -111,6 +107,19 @@ Run by this verifier in a detached worktree at `<short head>`.
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 ````
 
+Each inline comment:
+
+````markdown
+**[<severity>] [blocking|nonblocking]** Verify `<short-sha>`, finding <n>: <what is wrong, one sentence>.
+
+**Fails when:** <concrete scenario>.
+**Fix:** <suggested fix>. <For a small change to the commented lines, add a ```suggestion block so it can be applied from the UI.>
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+````
+
+Give each inline comment `path`, `line` and `side: RIGHT`, plus `start_line` for a range. GitHub rejects the whole review if any comment's line isn't part of the diff. If that happens, move that finding into the body's details block and submit again.
+
 **The first two lines are the contract.**
 
 - Line 1 is the verdict, unchanged from earlier verdicts so existing greps keep working: `**Verify <short-sha>: CLEAN**` or `**Verify <short-sha>: FINDINGS**`, then ` · ` and the reviewer label. Use the first 8 characters of the head SHA. CLEAN means no unresolved blocking findings, whether new or outstanding from an earlier verify; otherwise FINDINGS.
@@ -133,31 +142,44 @@ Run by this verifier in a detached worktree at `<short head>`.
 
   Check them at posting time (`gh pr view <n> --json reviewDecision,reviews,mergeable,statusCheckRollup`, `gt parent`). Give each one's state in a few words, such as "CI: 2 of 9 required checks pending". Write "nothing this verifier can see" on that line only when none is open. The marker's `waiting_on` names the same gates from this fixed list: `findings`, `comments`, `daniel-approval`, `adr-approval`, `ci`, `conflict`, `parent`, `hold`, or `none`.
 
-**Length.** Everything outside the `<details>` blocks stays under about 25 lines and 2,000 characters, however many findings there are. Nobody should have to scroll past a review to reach the next comment. When the visible part runs over, shorten the sentences or move the text into a `<details>` block; never drop a finding or a gate to make it fit.
+**Length.** In the review body, everything outside the `<details>` blocks stays under about 25 lines and 2,000 characters, however many findings there are. Nobody should have to scroll past a review to reach the next comment. When the visible part runs over, shorten the sentences or move the text into a `<details>` block; never drop a finding or a gate to make it fit. Keep each inline comment under about 8 lines.
 
 **Sections.** Keep the order. Omit a section that would be empty, except Findings ("None." when there are none) and Earlier comments on a re-verify. Omit **Focus** when there was none.
 
 - **Reviewer line:** one line for agent, model, scope, branch and base. Leave the account of what each commit changed for **What I read**.
-- **Findings:** use the severity policy and its `[severity] [blocking|nonblocking] path:line` format. Every finding is one visible sentence of about 30 words at most. Only blocking findings show **Fails when** and **Fix** under them. For the rest, put **Fails when** and **Fix** (required for medium) and any longer explanation in the one `<details>` block under the list, keyed by number. A finding that is still open from an earlier verify is listed here once, marked "(still open from verify `<short>`)", and not repeated under Earlier comments.
-- **Earlier comments:** cover earlier verifier findings by number, plus unresolved comments from Daniel, other agents and review bots (CodeRabbit, Copilot). The **Outstanding** line always says how many are still open. The visible table holds only the rows not marked **Fixed**, each with one of:
+- **Findings:** use the severity policy and its `[severity] [blocking|nonblocking] path:line` format. In the body, every finding is one sentence of about 30 words at most; the reasoning lives in its inline comment. A finding that isn't on a changed line (an unchanged file, the PR description, the whole design) has its **Fails when** and **Fix** in the details block under the list instead. **Fails when** and **Fix** are required for critical, high and medium findings, wherever they go.
+- **Earlier comments:** the **Outstanding** line counts what is still open. It links every unresolved review thread, the verifier's own and other reviewers' (CodeRabbit, Copilot, Daniel's line comments). The table holds only items that have no thread: Daniel's review summaries, PR comments, and findings from before this format. Give each row one of:
   - **Deferred**, with a link to the task created for it;
   - **Accepted as is** or **Rebutted**, with the reason that's justified;
   - **Answered**, saying how;
   - **Outstanding**, saying who owes what.
 
-  Fixed rows go in the collapsed "fixed" table, with the commit and no proof beyond what fits in its cell.
+  Settled threads aren't listed: a resolved thread is the record.
 - **Input that shaped this review:** decisions that came from outside the PR thread, such as a Linear comment, a chat with Daniel or another agent's handoff, with where they came from. Collapsed, with the gist in its summary.
 - **Evidence:** goes in the `<details>` blocks, with the gist in each summary line so it says something while collapsed. Keep what this verifier ran apart from what the implementer reported. Never present an implementer's result as your own, and say what you didn't run.
 
-**Superseded records.** One review is current per PR. After posting a new record on a PR, the verifier hides its own earlier verify comments there as outdated: GraphQL `minimizeComment` with `classifier: OUTDATED`, through the `dgc-agent` app. Their text stays and the API still returns them, so the PR queue and the history are unaffected. Never hide a comment by anyone else, and never edit an earlier record.
+**Threads.** A finding's thread is where it is settled.
+
+- **Implementer:** replies in the thread with the disposition: "Fixed in `<sha>`", "Deferred: <task link>", or "Rebutted: <reason>".
+  - It may resolve a nonblocking thread once that reply is there.
+  - It never resolves a blocking thread.
+- **Re-verify:** goes through the earlier verifier threads.
+  - For a fix it confirmed, or a disposition it accepts, it replies with a short note ("Confirmed at `<head>`") and resolves the thread.
+  - For a finding still open, it replies "Still open at `<head>`" and lists the finding with "(open since `<short>`)" linking to its thread.
+  - It never opens a second thread for the same finding.
+- **Daniel** can resolve any thread in the UI.
+- **Agents** resolve threads with GraphQL `resolveReviewThread` and read them with `reviewThreads { isResolved isOutdated comments }`.
+- A blocking finding counts as resolved only when its thread is resolved by the verifier or Daniel.
+
+**Superseded records.** One review is current per PR. After submitting a new review, the verifier hides its own earlier verify reviews and verify comments on that PR as outdated: GraphQL `minimizeComment` with `classifier: OUTDATED` (it accepts reviews as well as comments), through the `dgc-agent` app. Their text stays and the API still returns them, so the PR queue and the history are unaffected. Their inline threads stay too, and are settled one by one as above. Never hide anything by anyone else, and never edit an earlier record.
 
 **Public repositories:** write `session=-` and leave the session out of the reviewer line. Leave out Linear keys and the names of private projects (see the global rules). On private repositories, include the session ID.
 
-**Footer:** end with the agent's line: `🤖 Generated with [Claude Code](https://claude.com/claude-code)` or `🤖 Generated with [Codex](https://openai.com/codex)`.
+**Footer:** end the review body and each inline comment with the agent's line: `🤖 Generated with [Claude Code](https://claude.com/claude-code)` or `🤖 Generated with [Codex](https://openai.com/codex)`.
 
 ### Linear verdict
 
-Linear doesn't render `<details>` or hidden comments, so the verdict there is short and links to the PR comment for the evidence:
+Linear doesn't render `<details>` or hidden comments, so the verdict there is short and links to the PR review for the evidence:
 
 ````markdown
 **Verify <short-sha>: <CLEAN|FINDINGS>** · <Claude Code|Codex> verifier
@@ -168,17 +190,17 @@ Earlier comments: <none outstanding | n outstanding>
 **Action items to merge:** <nothing this verifier can see, or the list below>
 - <gate>: <its state>
 
-Head `<full head sha>` on `<branch>`, merge base `<short>`. Session `<id>`. Evidence: <PR comment permalink>.
+Head `<full head sha>` on `<branch>`, merge base `<short>`. Session `<id>`. Evidence: <PR review permalink>.
 
 Findings:
 1. **[<severity>] [blocking|nonblocking]** `<path>:<line>`: <one line>.
 
-Outstanding: <none | the open rows from Earlier comments, each with its task link or reason>.
+Outstanding: <none | the open threads and rows from Earlier comments, each with its link, task or reason>.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 ````
 
-When there is no PR yet, post the full template on Linear instead and leave out the `<details>` tags and the marker.
+When there is no PR yet, post the full template on Linear instead and leave out the `<details>` tags and the marker. Put each finding's **Fails when** and **Fix** under it, since there are no threads.
 
 ## Moving a draft PR to ready for review
 
