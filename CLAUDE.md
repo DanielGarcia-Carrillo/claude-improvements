@@ -27,7 +27,9 @@ them.
 - Run `mise run bootstrap` in each checkout to install Git hooks, and
   `mise run verify` before handing off: spelling, ShellCheck, shfmt and
   actionlint, including the templates' hidden hooks, workflows and composite
-  actions, then the scaffold and coverage checker regression tests.
+  actions, then the scaffold and coverage checker regression tests, and
+  pr-queue's lint, format and tests with coverage floors
+  (`mise run pr-queue:check`).
   `mise run shell:fix` formats shell files; `mise run shell:check` checks them.
   ShellCheck's six extra checks are in `.shellcheckrc`. Keep suppressions
   local and explained; do not lower the severity threshold to hide them.

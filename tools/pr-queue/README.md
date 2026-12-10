@@ -1,0 +1,170 @@
+# pr-queue
+
+A local dashboard of your open pull requests: which ones need you, which still need any
+review, and which are waiting on agents. Each list is ranked by the priority of the linked
+issue, then by age, and every column can be re-sorted. A graph tab draws how issues, PRs,
+stacks and agent sessions connect.
+
+It is meant for people who have coding agents opening PRs across many repositories. GitHub's
+review inbox only lists PRs that request your review, and it can't tell a stale approval or a
+stale verifier verdict from a current one.
+
+## Run it
+
+```bash
+node tools/pr-queue/pr-queue.mjs            # http://127.0.0.1:4747
+node tools/pr-queue/pr-queue.mjs dump       # one fetch, printed as a summary
+```
+
+The server listens on 127.0.0.1 only. It refreshes every 5 minutes while a page is open and
+exits after 2 hours without requests. Node 26 and `gh` are the only requirements; there are
+no npm dependencies.
+
+### Keep it running (macOS)
+
+```bash
+node tools/pr-queue/pr-queue.mjs install
+```
+
+`install` copies the app to `~/.local/share/pr-queue/app` and loads a LaunchAgent
+(`~/Library/LaunchAgents/local.pr-queue.plist`). It starts at login, restarts if it stops,
+and doesn't exit when idle; with no page open it doesn't refresh. It runs from the copy, so a
+checkout or worktree can go away. Run `install` again after pulling changes or upgrading
+Node, since the agent runs the Node binary that ran `install`. The log is
+`~/.local/state/pr-queue/server.log`. `install --port=N` and the `PR_QUEUE_CONFIG` and
+`PR_QUEUE_STATE` overrides carry over to the service. `uninstall` unloads the agent and
+deletes the copy; it doesn't need a valid configuration.
+
+## Configure
+
+The configuration lives in `~/.config/pr-queue/config.json`, outside the repository:
+
+```json
+{
+  "githubLogin": "your-login",
+  "ghEnv": { "AGENT_GITHUB_APP": "your-app" },
+  "linearTeams": ["ABC"],
+  "ignoreChecks": ["your-login/some-fork:cla-check / cla-assistant"]
+}
+```
+
+[`lib/config.mjs`](lib/config.mjs) documents every field and its default. Snapshots and
+snoozes are kept in `~/.local/state/pr-queue/`, readable only by you.
+
+- **GitHub:** every read goes through `gh api graphql` (`ghPath`, default `~/.local/bin/gh`,
+  with `ghEnv` added to its environment). It searches open PRs in your repositories and PRs
+  you authored. Nothing writes to GitHub.
+- **Linear (optional):** store a read-only personal API key in the keychain:
+  ```bash
+  security add-generic-password -s LINEAR_API_KEY_READONLY -a LINEAR_API_KEY_READONLY -w
+  ```
+  Without it, the dashboard still runs; Linear priorities show as "—" and a notice says why.
+- **GitHub issues:** repositories that track work in GitHub issues are ranked by the issue's
+  priority labels (`P0`–`P4`, `priority: high`, `urgent` and so on, or `priorityLabels`) or a
+  "Priority" field in a GitHub project.
+
+## How a PR is sorted
+
+A PR lands in the first bucket that matches:
+
+1. **Needs you:**
+   - your review is requested and you haven't approved the current head; or
+   - your approval is on an older commit and the PR is ready again; or
+   - it's under your own account, isn't a draft, and has been reviewed at its head, so it
+     needs your go.
+
+   Not while your own comment is the newest thing on the PR: a comment or review from you
+   with no agent reply or new commit after it moves the PR to "Needs fixes" until an agent
+   answers (approving asks nothing, so it doesn't count). Agent replies are comments from the PR's bot author, from a login in
+   `agentLogins`, or from your account carrying the agent footer, a model `Co-Authored-By:`
+   trailer or a verifier header. Older agent posts from your account have no footer, so text
+   that reads like a report (it cites a commit, or runs past 400 characters with Markdown
+   structure, quoted lines aside) counts as an agent's too. On someone else's repository the
+   reply is a maintainer's, so the PR waits instead.
+
+   **Snooze** hides a PR until it gets a new commit.
+
+2. **Needs fixes (agents):** a verifier found issues at the head, CI fails (drafts excluded),
+   it has a merge conflict, you requested changes, or your comment has no agent reply yet.
+3. **Needs agent review:** no independent review at the head. This is never your review: an
+   independent review is a verifier verdict naming the head commit, or a CodeRabbit or
+   Copilot review of it.
+4. **Waiting:** everything else, such as CI running or your review not requested yet.
+
+**What counts as a verifier verdict:** a line that starts with `**Verify <sha>: CLEAN**` or
+`**Verify <sha>: FINDINGS**`, or the same as a heading. An optional `· <label>` names the
+verifier. It counts from a PR comment, a PR review, or a comment on a linked Linear issue.
+
+**How a PR links to issues:**
+
+- Linear: keys of the configured teams in the title or body, plus Linear attachments that
+  point at the PR.
+- GitHub: `#12`, `owner/repo#12` and issue URLs in repositories of `refOwners`.
+
+**Rank:** Urgent, High, Medium, Low, linked without a priority, then no linked issue. Within a
+rank, the oldest PR comes first.
+
+**Inherited priority:** a PR ranks at least as high as the work waiting on it. Waiting work is
+anything downstream of the PR, followed transitively:
+
+- PRs stacked on it;
+- open issues that its linked issues block (Linear "blocks" relations);
+- the PRs that implement those issues, and whatever they block in turn.
+
+The priority cell shows where an inherited priority comes from ("↑ via …", with the full chain
+on hover and in the graph's details panel). The **Blocks** column lists what the PR directly
+holds up. Parent and sub-issues, "related" links and plain mentions don't pass priority on.
+The **Inherit priority** toggle switches back to each PR's own priority.
+
+## Milestones
+
+The Milestones tab groups every open issue by project and milestone. That covers Linear issues
+of the configured teams, and GitHub issues that open PRs link to, grouped by repository and
+GitHub milestone.
+
+- **Each group's header:** its due date, how many tasks are started, how many have no
+  priority, and how many linked PRs need you.
+- **Each task:** its open PRs, colored by queue section.
+- **Groups with no milestone** start collapsed.
+- **Filters:** "Only tasks with open PRs" and "Backlog and triage" narrow the list. The repo,
+  milestone, author and search filters apply as well.
+
+The **Milestones** filter at the top works in every tab: a PR passes when one of its linked
+issues is in a chosen milestone (or, for "No milestone", when none is). In the queue, each
+linked issue shows its milestone as a ◆ pill.
+
+## The graph
+
+The graph has three lanes: issues on the left, agent sessions on the right, and pull requests
+in the middle. Each stack is drawn as a tower, with a stack's PRs one under another and
+branches indented. The towers are packed into columns and grouped into bands by queue section.
+Issues and sessions sit level with the PRs they connect to.
+
+| Edges                                      | Source                                                                                |
+| ------------------------------------------ | ------------------------------------------------------------------------------------- |
+| Issue to PR                                | The links above                                                                       |
+| Stacks                                     | A PR whose base branch is another open PR's head branch                               |
+| PR mentions                                | References to other open PRs                                                          |
+| Issue parents, blocking and related issues | Linear                                                                                |
+| Sessions to PRs                            | The Claude desktop app's session records, pr-watch subscriptions, and verifier labels |
+| Spawned and forked sessions                | The desktop app's session records                                                     |
+
+The session stores are other programs' internal files. They are read best-effort, and a
+format change only empties that part of the graph.
+
+## Test
+
+```bash
+mise run pr-queue:check
+```
+
+That runs oxlint and `oxfmt --check` with this folder's `.oxlintrc.json` and
+`.oxfmtrc.json` (the rules mods/new-project uses), then the tests under Node's
+built-in coverage: it fails below 90% of lines, or 85% of branches or
+functions. `mise run verify` includes it, and the pre-commit hook formats and
+lints staged files here. `mise exec -- oxfmt` (run in this folder) rewrites
+files to the house format.
+
+The tests use synthetic data and fakes for `gh`, Linear and the network. The
+LaunchAgent calls in `lib/install.mjs` change the login session, so the tests
+leave them alone and cover only the plist it writes.

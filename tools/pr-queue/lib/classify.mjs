@@ -1,0 +1,240 @@
+// Sorts each open PR into one bucket and gives it a rank. Pure: the inputs are the normalized
+// PR (see github.mjs) and a context of linked issues, snoozes and configuration.
+
+import { parseVerdicts, shaMatches } from './parse.mjs'
+
+export const BUCKETS = [
+  {
+    id: 'needsYou',
+    title: 'Needs you',
+    hint: 'Your review or approval is requested, your approval went stale, or a reviewed PR on your account needs your go.',
+  },
+  {
+    id: 'needsFix',
+    title: 'Needs fixes (agents)',
+    hint: "A verifier found issues, CI fails, there's a conflict, or you requested changes. The author's agent acts next.",
+  },
+  {
+    id: 'needsReview',
+    title: 'Needs agent review',
+    hint: 'Nothing independent has reviewed the current commit yet: no verifier verdict naming it, and no CodeRabbit or Copilot review. Not your review.',
+  },
+  {
+    id: 'waiting',
+    title: 'Waiting',
+    hint: 'Reviewed at the current commit; waiting for CI, for the PR to leave draft, or for your review to be requested.',
+  },
+  { id: 'snoozed', title: 'Snoozed', hint: 'Hidden until the PR gets a new commit.' },
+]
+
+// Rank 1–4 are Urgent, High, Medium and Low; 5 is "linked, no priority"; 6 is "no linked issue".
+export const RANK_LABELS = { 1: 'Urgent', 2: 'High', 3: 'Medium', 4: 'Low', 5: 'None', 6: '—' }
+
+const norm = (login) =>
+  String(login || '')
+    .replace(/\[bot\]$/i, '')
+    .toLowerCase()
+
+// Normalizes a GitHub priority label or project field value (e.g. "P1", "priority: high",
+// "Urgent") to the 1–4 scale, or 0 when it names no priority.
+export function priorityFromName(name, map = {}) {
+  const s = String(name || '')
+    .trim()
+    .toLowerCase()
+  if (!s) return 0
+  if (map[s] != null) return map[s]
+  const p = /^(?:priority[\s:/_-]*)?p([0-4])$/.exec(s)
+  // P0 is the most urgent; P3 and P4 are both low. A config map can say otherwise.
+  if (p) return [1, 2, 3, 4, 4][Number(p[1])]
+  const w = /^(?:priority[\s:/_-]*)?(urgent|critical|high|medium|normal|low)$/.exec(s)
+  if (w) return { urgent: 1, critical: 1, high: 2, medium: 3, normal: 3, low: 4 }[w[1]]
+  return 0
+}
+
+// Best (lowest) rank across a PR's own labels and its linked issues.
+export function rankFor(pr, ctx) {
+  let best = 6
+  const labelRank = Math.min(...(pr.labels || []).map((l) => priorityFromName(l, ctx.priorityLabels) || 9), 9)
+  if (labelRank < 9) best = labelRank
+  for (const link of pr.links || []) {
+    const issue = ctx.issues?.get(link)
+    if (!issue) continue
+    best = Math.min(best, issue.priority >= 1 && issue.priority <= 4 ? issue.priority : 5)
+  }
+  return best
+}
+
+// Text an agent posted, possibly from your own account: the agent footer, a Co-Authored-By
+// trailer naming a model, or a verifier header.
+const AGENT_TEXT =
+  /🤖 Generated with|Generated (?:with|by) \[?(?:Claude|Codex)|Co-Authored-By: (?:Claude|Codex|GPT)|^(?:\*\*|#{1,6}[ \t]+)Verify[ \t]+[0-9a-f]{7,40}\b/im
+// Older agent text from your account carries no footer. It reads like a report: it cites a
+// commit, or runs long with Markdown structure. Short or plain comments count as yours.
+const CITES_COMMIT =
+  /`[0-9a-f]{7,40}`|\b(?:pushed|fixed|landed|rebased|restacked) (?:in|at|as|onto) `?[0-9a-f]{7,40}\b/i
+const looksLikeReport = (b) =>
+  CITES_COMMIT.test(b) || (b.length > 400 && /\*\*[^*]+\*\*|^#{1,6} |^[ \t]*[-*] |`[^`\n]+`|^```/m.test(b))
+// Quoted lines (a reply quoting a bot or an agent) say nothing about who wrote the reply.
+const unquoted = (text) =>
+  String(text || '')
+    .split('\n')
+    .filter((l) => !/^[ \t]*>/.test(l))
+    .join('\n')
+export const isAgentText = (body) => {
+  const b = unquoted(body)
+  return AGENT_TEXT.test(b) || looksLikeReport(b)
+}
+
+// Automated accounts whose comments never answer a question (CI, coverage, previews, issue sync).
+const NOT_A_REPLY = new Set([
+  'github-actions',
+  'sonarqubecloud',
+  'codecov',
+  'vercel',
+  'netlify',
+  'linear',
+  'linear-code',
+  'cla-assistant',
+  'dependabot',
+  'renovate',
+])
+
+// Your latest comment or review on the PR when nothing an agent did came after it (no agent
+// comment or review, no new head commit). Returns its time, or null when the ball isn't with agents.
+// Your approvals ask nothing. On someone else's repository (an upstream PR) any other person's
+// comment answers, since maintainers reply there rather than agents.
+export function awaitingAgent(pr, ctx) {
+  const me = norm(ctx.login)
+  const agents = new Set([...(ctx.agentLogins || []), ...(pr.authorIsBot ? [pr.author] : [])].map(norm))
+  const upstream = norm(pr.owner) !== me
+  const bots = new Set([...NOT_A_REPLY, ...(ctx.reviewBots || []).map(norm)])
+  let mine = null,
+    agent = pr.headCommittedAt || null
+  for (const c of [...(pr.comments || []), ...(pr.reviews || [])]) {
+    if (!c.at) continue
+    const login = norm(c.login)
+    // Your approval asks nothing; anyone else's approval still counts as their reply.
+    if (login === me && c.state === 'APPROVED') continue
+    const replies =
+      agents.has(login) || (login === me && isAgentText(c.body)) || (upstream && login !== me && !bots.has(login))
+    if (login === me && !isAgentText(c.body)) {
+      if (!mine || c.at > mine) mine = c.at
+    } else if (replies && (!agent || c.at > agent)) agent = c.at
+  }
+  return mine && (!agent || mine > agent) ? mine : null
+}
+
+export function reviewState(pr, ctx) {
+  const me = norm(ctx.login)
+  const head = pr.headSha
+  const bots = new Set((ctx.reviewBots || []).map(norm))
+
+  const prVerdicts = []
+  for (const c of [...(pr.comments || []), ...(pr.reviews || [])])
+    for (const v of parseVerdicts(c.body)) prVerdicts.push({ ...v, source: 'pr' })
+  const linearVerdicts = []
+  for (const link of pr.links || [])
+    for (const body of ctx.issues?.get(link)?.comments || [])
+      for (const v of parseVerdicts(body)) linearVerdicts.push({ ...v, source: 'issue' })
+
+  // A Linear issue can cover several PRs, so its verdicts count only when they name this head.
+  const atHead = [...prVerdicts, ...linearVerdicts].filter((v) => shaMatches(v.sha, head))
+  const verdictAtHead = atHead.some((v) => v.verdict === 'CLEAN') ? 'CLEAN' : atHead.length ? 'FINDINGS' : null
+  const staleVerdict = !verdictAtHead && prVerdicts.length > 0
+
+  const botReviewsAtHead = [
+    ...new Set(
+      (pr.reviews || [])
+        .filter(
+          (r) =>
+            bots.has(norm(r.login)) && r.state !== 'PENDING' && r.state !== 'DISMISSED' && shaMatches(r.commit, head),
+        )
+        .map((r) => norm(r.login)),
+    ),
+  ]
+  const botSkipped = (pr.comments || []).some(
+    (c) => norm(c.login) === 'coderabbitai' && /review skipped/i.test(c.body) && /bot user/i.test(c.body),
+  )
+
+  const mine = (pr.opinions || []).filter((o) => norm(o.login) === me)
+  const latestMine = mine[mine.length - 1]
+  const approvedAtHead = latestMine?.state === 'APPROVED' && shaMatches(latestMine.commit, head)
+  const staleApproval = latestMine?.state === 'APPROVED' && !approvedAtHead
+  const changesRequested = latestMine?.state === 'CHANGES_REQUESTED' && shaMatches(latestMine.commit, head)
+  const requested = (pr.requested || []).some((l) => norm(l) === me)
+
+  return {
+    verdictAtHead,
+    verdictLabels: [...new Set(atHead.map((v) => v.label).filter(Boolean))],
+    staleVerdict,
+    botReviewsAtHead,
+    botSkipped,
+    reviewedAtHead: Boolean(verdictAtHead) || botReviewsAtHead.length > 0,
+    approvedAtHead,
+    staleApproval,
+    changesRequested,
+    requested,
+    awaitingAgent: awaitingAgent(pr, ctx),
+  }
+}
+
+export function classifyPr(pr, ctx) {
+  const r = reviewState(pr, ctx)
+  const own = norm(pr.author) === norm(ctx.login)
+  // CI runs once a PR leaves draft, so a draft's CI result says nothing yet.
+  const ciFailing = !pr.isDraft && pr.ci?.status === 'failure'
+  const conflict = pr.mergeable === 'CONFLICTING'
+  const badges = []
+  if (pr.isDraft) badges.push('draft')
+  if (own) badges.push('your account')
+  if (r.staleApproval) badges.push('approval stale')
+  if (r.staleVerdict) badges.push('verify stale')
+  if (r.botSkipped) badges.push('CodeRabbit skipped')
+
+  const reasons = []
+  let bucket
+  const readyForYou = !pr.isDraft && r.reviewedAtHead && r.verdictAtHead !== 'FINDINGS' && !ciFailing && !conflict
+  // Your comment is the newest thing on the PR: whatever was requested of you, agents answer first.
+  const yourTurn = !r.awaitingAgent
+  // On someone else's repository (an upstream PR) the reply you wait for is a maintainer's.
+  const upstream = norm(pr.owner) !== norm(ctx.login)
+  const agentsOwe = Boolean(r.awaitingAgent) && !upstream
+  if (r.requested && !r.approvedAtHead && yourTurn) reasons.push('your review is requested')
+  if (!own && r.staleApproval && readyForYou && !r.requested && yourTurn)
+    reasons.push('re-approve: your approval is on an older commit')
+  if (own && readyForYou && yourTurn) reasons.push('needs your go (your account)')
+
+  if (reasons.length) bucket = ctx.snoozes?.[pr.key] === pr.headSha ? 'snoozed' : 'needsYou'
+  else if (r.verdictAtHead === 'FINDINGS' || ciFailing || conflict || r.changesRequested || agentsOwe) {
+    bucket = 'needsFix'
+    if (agentsOwe) reasons.push('your comment has no agent reply yet')
+    if (r.verdictAtHead === 'FINDINGS') reasons.push('verifier found issues at head')
+    if (r.changesRequested) reasons.push('you requested changes')
+    if (ciFailing) reasons.push(`CI failing: ${pr.ci.failing.slice(0, 3).join(', ')}`)
+    if (conflict) reasons.push('merge conflict')
+  } else if (!r.reviewedAtHead) {
+    bucket = 'needsReview'
+    reasons.push(r.staleVerdict ? 'verified at an older commit only' : 'no independent review at head')
+  } else {
+    bucket = 'waiting'
+    if (r.awaitingAgent) reasons.push('your comment awaits a reply')
+    else if (r.approvedAtHead) reasons.push('you approved at head')
+    else if (pr.ci?.status === 'pending') reasons.push('CI pending')
+    else if (pr.isDraft) reasons.push('reviewed draft, not yet ready')
+    else reasons.push('reviewed; your review not requested yet')
+  }
+
+  if (r.awaitingAgent && bucket !== 'needsFix' && bucket !== 'waiting') badges.push('awaiting a reply')
+  // Outside "needs fixes" the reasons don't mention CI or conflicts, so badges do.
+  if (bucket !== 'needsFix') {
+    if (conflict) badges.push('conflict')
+    if (ciFailing) badges.push('CI failing')
+  }
+  const rank = rankFor(pr, ctx)
+  return { bucket, reasons, badges, rank, priority: RANK_LABELS[rank], own, review: r }
+}
+
+// Default order: priority rank, then oldest first.
+export function compareDefault(a, b) {
+  return a.rank - b.rank || String(a.createdAt).localeCompare(String(b.createdAt))
+}

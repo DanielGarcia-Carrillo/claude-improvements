@@ -1,0 +1,38 @@
+{
+  // mods/new-project's rules (themselves the web template's), less the
+  // type-aware TypeScript rules: pr-queue is plain JavaScript with no
+  // tsconfig. Correctness and suspicious patterns only; style is oxfmt's job.
+  "plugins": ["import", "unicorn", "oxc", "promise", "node"],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error"
+  },
+  "env": { "node": true, "es2024": true },
+  "rules": {
+    "import/no-cycle": "error",
+    "oxc/no-barrel-file": ["error", { "threshold": 0 }],
+    "import/no-unassigned-import": "error",
+    "eqeqeq": ["error", "always", { "null": "ignore" }],
+    "no-console": ["error", { "allow": ["warn", "error"] }],
+    // GraphQL's __typename is the one dunder name the code reads.
+    "no-underscore-dangle": ["error", { "allow": ["__typename"] }],
+    "no-unused-vars": ["error", { "argsIgnorePattern": "^_", "varsIgnorePattern": "^_" }]
+  },
+  "overrides": [
+    {
+      // The page script runs in the browser, as a classic script.
+      "files": ["public/**"],
+      "env": { "node": false, "browser": true }
+    },
+    {
+      // The CLI and the server print to the terminal and the service log.
+      "files": ["pr-queue.mjs", "server.mjs", "test/**"],
+      "rules": { "no-console": "off" }
+    },
+    {
+      // Tests keep small fakes next to the case that uses them.
+      "files": ["test/**"],
+      "rules": { "unicorn/consistent-function-scoping": "off" }
+    }
+  ]
+}
