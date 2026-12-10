@@ -128,6 +128,7 @@ Give each inline comment `path`, `line` and `side: RIGHT` (`side: LEFT` for a de
 
 - **Several sites:** one inline comment on the site that best shows the problem, or on its root cause if there is one. It lists the other sites as `path:line`, and the body line ends "(n sites)". Settling that thread settles every site.
 - **Caused by a changed line, but surfacing in unchanged code** (for example a dependency bump that breaks a caller): anchor it on the changed line that causes it, and name where it surfaces.
+- **A generated file** (a bundle, minified or vendored code, a snapshot, a generated client): never a line comment on it, since a minified line is unreadable and GitHub often hides generated diffs. Anchor on the changed line of the source, manifest or generator input it comes from, saying which output it affects. When nothing in the source changed, or the problem is the output itself (a bundle that grew, a leaked secret), use a file-level thread on the generated file. Lockfiles list one entry per line, so a line comment there is fine, though the manifest line is better when it explains the change.
 - **A whole file:** a file-level thread.
 - **The whole PR** (the approach, a missing piece, the scope): the body, settled through the record. If it mostly concerns one file, also open a file-level thread there so it can be resolved in the UI.
 
