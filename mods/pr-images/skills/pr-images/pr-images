@@ -1,0 +1,199 @@
+#!/bin/bash
+# pr-images: store images and videos in a GitHub repository under
+# refs/agent-assets/main and print Markdown that shows them in PR
+# descriptions, comments and reviews. It needs only a token with
+# contents:write, such as the dgc-agent GitHub App's, and no browser session.
+#
+# Usage: pr-images [--repo OWNER/REPO] [--pr N] [--alt TEXT] [--public]
+#                  [--max-width PX] FILE...
+#
+# Files: PNG, JPEG, GIF or WebP up to 10 MB; MP4, MOV or WebM up to 100 MB.
+# --max-width shrinks wider PNG and JPEG images (needs ffmpeg); leave it off
+# for visual-regression evidence, which needs exact pixels.
+# GitHub shows a video stored this way only as a link, so each video also
+# gets an animated GIF preview (needs ffmpeg) that links to the video.
+#
+# The files take the repository's visibility. In a private repository only
+# people with read access can open them. In a public one anyone can, so
+# --public is required there to confirm they are safe to publish.
+set -euo pipefail
+
+REF=refs/agent-assets/main
+MAX_IMAGE_BYTES=$((10 * 1024 * 1024))  # GitHub's limit for image attachments
+MAX_VIDEO_BYTES=$((100 * 1024 * 1024)) # the Git blob API's limit
+PREVIEW_SECONDS=${PR_IMAGES_PREVIEW_SECONDS:-15}
+
+repo='' pr='' alt='' public_ok=0 max_width='' files=()
+
+die() {
+  echo "pr-images: $*" >&2
+  exit 1
+}
+lower() { tr '[:upper:]' '[:lower:]' <<<"$1"; }
+# Escape what would end a Markdown link label early; line breaks become spaces.
+md_label() {
+  local s=${1//[$'\n\r']/ }
+  s=${s//\\/\\\\}
+  s=${s//\[/\\[}
+  s=${s//\]/\\]}
+  printf '%s' "$s"
+}
+
+while (($#)); do
+  case "$1" in
+    --repo) repo=${2:?--repo needs a value} && shift 2 ;;
+    --pr) pr=${2:?--pr needs a value} && shift 2 ;;
+    --alt) alt=${2:?--alt needs a value} && shift 2 ;;
+    --public) public_ok=1 && shift ;;
+    --max-width) max_width=${2:?--max-width needs a value} && shift 2 ;;
+    -h | --help)
+      sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'
+      exit 0
+      ;;
+    --)
+      shift
+      files+=("$@")
+      break
+      ;;
+    -*) die "unknown option $1" ;;
+    *) files+=("$1") && shift ;;
+  esac
+done
+((${#files[@]})) || die "no files given (see --help)"
+[[ -z $pr || $pr =~ ^[0-9]+$ ]] || die "--pr takes a number"
+[[ -z $max_width || $max_width =~ ^[1-9][0-9]*$ ]] || die "--max-width takes a width in pixels"
+# Agents must act as the bot, never as Daniel; the gh wrapper switches on this.
+[[ -n ${AGENT_GITHUB_APP:-} ]] || die "AGENT_GITHUB_APP is not set; run this from an agent session so gh acts as the bot"
+
+for f in "${files[@]}"; do
+  [[ -f $f ]] || die "not a file: $f"
+  name=$(lower "$f")
+  case "$name" in
+    *.png | *.jpg | *.jpeg | *.gif | *.webp) limit=$MAX_IMAGE_BYTES ;;
+    *.mp4 | *.mov | *.webm) limit=$MAX_VIDEO_BYTES ;;
+    *) die "not a PNG, JPEG, GIF, WebP, MP4, MOV or WebM file: $f" ;;
+  esac
+  # With --max-width, an image is checked again after it is shrunk.
+  [[ -n $max_width && $limit -eq $MAX_IMAGE_BYTES ]] && continue
+  size=$(wc -c <"$f")
+  ((size <= limit)) || die "larger than $((limit / 1024 / 1024)) MB: $f"
+done
+
+if [[ -z $repo ]]; then
+  repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner)
+fi
+visibility=$(gh api "repos/$repo" --jq .visibility)
+if [[ $visibility == public && $public_ok -ne 1 ]]; then
+  die "$repo is public, so anyone could open these files; check them for secrets and personal data, then pass --public"
+fi
+
+# Videos get an animated GIF preview, uploaded right after the video.
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+uploads=() kinds=() labels=()
+for f in "${files[@]}"; do
+  base=$(basename "$f")
+  name=$(lower "$f")
+  if [[ $name == *.mp4 || $name == *.mov || $name == *.webm ]]; then
+    command -v ffmpeg >/dev/null || die "ffmpeg is needed to make a preview of $f"
+    # One temporary file per video, so same-named videos keep their own preview.
+    gif="$work/${#uploads[@]}-${base%.*}.preview.gif"
+    ffmpeg -loglevel error -y -t "$PREVIEW_SECONDS" -i "$f" \
+      -vf "fps=10,scale='min(640,iw)':-2:flags=lanczos,split[a][b];[a]palettegen=max_colors=128[p];[b][p]paletteuse" \
+      "$gif"
+    size=$(wc -c <"$gif")
+    ((size <= MAX_IMAGE_BYTES)) || die "the GIF preview of $f is over 10 MB; trim the video or lower PR_IMAGES_PREVIEW_SECONDS"
+    uploads+=("$f" "$gif")
+    kinds+=(video preview)
+    labels+=("$base" "$base")
+  else
+    if [[ -n $max_width ]]; then
+      if [[ $name == *.png || $name == *.jpg || $name == *.jpeg ]]; then
+        command -v ffprobe >/dev/null || die "ffmpeg is needed for --max-width"
+        width=$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 "$f")
+        if ((width > max_width)); then
+          small="$work/${#uploads[@]}-$base"
+          ffmpeg -loglevel error -y -i "$f" -vf "scale=$max_width:-2:flags=lanczos" -q:v 3 "$small"
+          f=$small
+        fi
+      else
+        echo "pr-images: --max-width applies to PNG and JPEG only; $base keeps its size" >&2
+      fi
+      size=$(wc -c <"$f")
+      ((size <= MAX_IMAGE_BYTES)) || die "larger than 10 MB: $base"
+    fi
+    uploads+=("$f")
+    kinds+=(image)
+    labels+=("$base")
+  fi
+done
+
+dir="${pr:+pr-$pr/}$(date -u +%Y-%m-%d)"
+nonce=$(openssl rand -hex 4)
+
+# Upload each blob once; only the commit and the ref update are retried.
+entries='[]' paths=()
+for i in "${!uploads[@]}"; do
+  f=${uploads[i]}
+  base=${labels[i]}
+  [[ ${kinds[i]} != preview ]] || base="${base%.*}.preview.gif"
+  name=$(printf '%s' "$base" | tr -c 'A-Za-z0-9._-' '-')
+  # The index keeps same-named files in one batch apart.
+  path="$dir/$nonce-$((i + 1))-$name"
+  sha=$(base64 <"$f" | tr -d '\n' | jq -Rs '{content: ., encoding: "base64"}' |
+    gh api "repos/$repo/git/blobs" --input - --jq .sha)
+  entries=$(jq --arg p "$path" --arg s "$sha" \
+    '. + [{path: $p, mode: "100644", type: "blob", sha: $s}]' <<<"$entries")
+  paths+=("$path")
+done
+
+message="Add ${#uploads[@]} file(s) under $dir"
+commit=''
+for attempt in 1 2 3 4 5; do
+  parent=$(gh api "repos/$repo/git/ref/${REF#refs/}" --jq .object.sha 2>/dev/null) || parent=''
+  if [[ -n $parent ]]; then
+    base_tree=$(gh api "repos/$repo/git/commits/$parent" --jq .tree.sha)
+    tree=$(jq -n --arg b "$base_tree" --argjson t "$entries" '{base_tree: $b, tree: $t}' |
+      gh api "repos/$repo/git/trees" --input - --jq .sha)
+    commit=$(jq -n --arg t "$tree" --arg p "$parent" --arg m "$message" \
+      '{message: $m, tree: $t, parents: [$p]}' | gh api "repos/$repo/git/commits" --input - --jq .sha)
+    # force=false: fails if another agent moved the ref since we read it.
+    if gh api -X PATCH "repos/$repo/git/refs/${REF#refs/}" -f sha="$commit" -F force=false >/dev/null 2>&1; then
+      break
+    fi
+  else
+    tree=$(jq -n --argjson t "$entries" '{tree: $t}' | gh api "repos/$repo/git/trees" --input - --jq .sha)
+    commit=$(gh api "repos/$repo/git/commits" -f tree="$tree" -f message="$message" --jq .sha)
+    if gh api "repos/$repo/git/refs" -f ref="$REF" -f sha="$commit" >/dev/null 2>&1; then
+      break
+    fi
+  fi
+  commit=''
+  sleep "$attempt"
+done
+[[ -n $commit ]] || die "could not update $REF in $repo after 5 attempts"
+
+# Link by commit SHA, so a link keeps working whatever happens to the ref tip.
+prefix="https://github.com/$repo/blob/$commit"
+for i in "${!paths[@]}"; do
+  path=${paths[i]}
+  label=$(md_label "${alt:-${labels[i]}}")
+  case "${kinds[i]}" in
+    image) printf '![%s](%s/%s?raw=true)\n' "$label" "$prefix" "$path" ;;
+    video)
+      # The GIF links to the video too, but nothing marks it as a link, so a
+      # visible text link follows it.
+      size=$(wc -c <"${uploads[i]}")
+      if ((size >= 1024 * 1024)); then
+        size="$(((size + 524288) / 1048576)) MB"
+      else
+        size="$(((size + 1023) / 1024)) KB"
+      fi
+      printf '[![%s, animated preview](%s/%s?raw=true)](%s/%s?raw=true)\n' \
+        "$label" "$prefix" "${paths[i + 1]}" "$prefix" "$path"
+      printf '[▶ Play the video: %s (%s)](%s/%s?raw=true)\n' "$label" "$size" "$prefix" "$path"
+      ;;
+    preview) ;; # printed with its video
+    *) die "internal error: unknown kind ${kinds[i]}" ;;
+  esac
+done

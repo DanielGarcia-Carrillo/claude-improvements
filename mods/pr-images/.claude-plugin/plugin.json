@@ -1,0 +1,9 @@
+{
+  "name": "pr-images",
+  "version": "0.1.0",
+  "description": "Let GitHub App bots show screenshots and videos in pull request descriptions, comments and reviews.",
+  "license": "MIT",
+  "author": {
+    "name": "Daniel Garcia Carrillo"
+  }
+}
