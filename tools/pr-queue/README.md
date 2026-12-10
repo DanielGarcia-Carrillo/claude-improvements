@@ -95,6 +95,8 @@ A PR lands in the first bucket that matches:
 **What counts as a verifier verdict:** a line that starts with `**Verify <sha>: CLEAN**` or
 `**Verify <sha>: FINDINGS**`, or the same as a heading. An optional `· <label>` names the
 verifier. It counts from a PR comment, a PR review, or a comment on a linked Linear issue.
+A PR review or comment hidden as outdated doesn't count: verifiers hide the verdicts their
+newer one supersedes.
 When the next line is a hidden `<!-- verify:v1 key=value … -->` marker (the shared PR guide's
 verifier evidence format), its full `head` sha decides whether the verdict names the head, and
 the review column shows its blocking, nonblocking and outstanding counts and the gates left

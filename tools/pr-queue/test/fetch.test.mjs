@@ -143,6 +143,15 @@ test('normalizePr flattens the GraphQL shape', () => {
   assert.deepEqual(pr.opinions, [{ state: 'APPROVED', login: 'owner-human', commit: 'abc123' }])
   assert.equal(pr.reviews[0].body, 'inline', 'an inline-only review takes its first comment as the body')
   assert.deepEqual(pr.comments, [{ body: '', login: 'c', at: '2026-12-02T02:00:00Z' }])
+  const hidden = normalizePr(
+    rawPr(8, {
+      reviews: { nodes: [{ state: 'COMMENTED', body: 'r', isMinimized: true, author: { login: 'r' } }] },
+      comments: { nodes: [{ body: 'c', isMinimized: true, author: { login: 'c' } }] },
+    }),
+    { now: NOW },
+  )
+  assert.equal(hidden.reviews[0].hidden, true, 'a minimized review is marked hidden')
+  assert.equal(hidden.comments[0].hidden, true, 'a minimized comment is marked hidden')
   assert.equal(pr.headCommittedAt, '2026-12-01T23:00:00Z')
   assert.deepEqual(pr.ci, { status: 'none', failing: [] })
 

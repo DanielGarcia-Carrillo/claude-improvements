@@ -12,8 +12,8 @@ const PR_FIELDS = `
   labels(first: 20) { nodes { name } }
   reviewRequests(first: 20) { nodes { requestedReviewer { __typename ... on User { login } ... on Bot { login } } } }
   latestOpinionatedReviews(first: 20) { nodes { state author { login } commit { oid } } }
-  reviews(last: 30) { nodes { state body submittedAt author { login } commit { oid } comments(first: 1) { nodes { body } } } }
-  comments(last: 40) { nodes { body createdAt author { login } } }
+  reviews(last: 30) { nodes { state body submittedAt isMinimized author { login } commit { oid } comments(first: 1) { nodes { body } } } }
+  comments(last: 40) { nodes { body createdAt isMinimized author { login } } }
   timelineItems(last: 1, itemTypes: [READY_FOR_REVIEW_EVENT]) { nodes { ... on ReadyForReviewEvent { createdAt } } }
   commits(last: 1) { nodes { commit { oid committedDate statusCheckRollup { contexts(first: 100) { nodes { __typename
     ... on CheckRun { name status conclusion startedAt checkSuite { workflowRun { databaseId createdAt workflow { databaseId name } } } }
@@ -165,8 +165,15 @@ export function normalizePr(raw, { now = Date.now(), ignoreChecks = [] } = {}) {
       login: r.author?.login,
       commit: r.commit?.oid,
       at: r.submittedAt,
+      ...(r.isMinimized ? { hidden: true } : {}),
     })),
-    comments: (raw.comments?.nodes || []).map((c) => ({ body: c.body || '', login: c.author?.login, at: c.createdAt })),
+    // A hidden (minimized) review or comment is marked, so superseded verdicts can be skipped.
+    comments: (raw.comments?.nodes || []).map((c) => ({
+      body: c.body || '',
+      login: c.author?.login,
+      at: c.createdAt,
+      ...(c.isMinimized ? { hidden: true } : {}),
+    })),
     headCommittedAt: raw.commits?.nodes?.[0]?.commit?.committedDate || null,
     ci: filterCi(ciStatus(raw, now), ignoreChecks, `${owner}/${repo}`),
   }

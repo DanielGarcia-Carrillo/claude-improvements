@@ -346,3 +346,11 @@ test('a newer Linear marker wins over an older PR-side one', () => {
   const p = pr({ links: ['ABC-1'], comments: [{ login: 'agent-bot', body: body('ci'), at: '2026-12-10T11:00:00Z' }] })
   assert.deepEqual(classifyPr(p, ctx({ issues })).review.verdictDetail.waitingOn, [])
 })
+
+test('a hidden (superseded) verdict does not count', () => {
+  const hiddenClean = { ...verify(HEAD, 'CLEAN'), hidden: true }
+  const c = classifyPr(pr({ reviews: [hiddenClean, { ...verify(HEAD, 'FINDINGS'), commit: HEAD }] }), ctx())
+  assert.equal(c.review.verdictAtHead, 'FINDINGS')
+  const only = classifyPr(pr({ comments: [hiddenClean] }), ctx())
+  assert.equal(only.review.verdictAtHead, null)
+})

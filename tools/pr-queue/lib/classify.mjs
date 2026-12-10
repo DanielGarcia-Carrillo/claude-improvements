@@ -153,8 +153,11 @@ export function reviewState(pr, ctx) {
   const bots = new Set((ctx.reviewBots || []).map(norm))
 
   const prVerdicts = []
-  for (const c of [...(pr.comments || []), ...(pr.reviews || [])])
+  // A verifier hides the verdicts its newer one supersedes, so hidden ones don't count.
+  for (const c of [...(pr.comments || []), ...(pr.reviews || [])]) {
+    if (c.hidden) continue
     for (const v of parseVerdicts(c.body)) prVerdicts.push({ ...v, source: 'pr', at: c.at || null })
+  }
   const linearVerdicts = []
   for (const link of pr.links || [])
     for (const c of ctx.issues?.get(link)?.comments || []) {
