@@ -1,0 +1,8 @@
+{
+  // The web template's (baselines/web/template/.oxfmtrc.json), as
+  // mods/new-project copies it.
+  "printWidth": 120,
+  "semi": false,
+  "singleQuote": true,
+  "sortImports": {}
+}

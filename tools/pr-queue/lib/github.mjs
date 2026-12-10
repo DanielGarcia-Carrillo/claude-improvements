@@ -1,8 +1,9 @@
 // GitHub reads, all through `gh api graphql`. Read-only: nothing here writes to GitHub.
 
-import { spawn } from "node:child_process";
-import fs from "node:fs";
-import { ciStatus } from "./ci.mjs";
+import { spawn } from 'node:child_process'
+import fs from 'node:fs'
+
+import { ciStatus } from './ci.mjs'
 
 const PR_FIELDS = `
   number title body url isDraft createdAt updatedAt mergeable headRefOid headRefName baseRefName isCrossRepository
@@ -16,7 +17,7 @@ const PR_FIELDS = `
   timelineItems(last: 1, itemTypes: [READY_FOR_REVIEW_EVENT]) { nodes { ... on ReadyForReviewEvent { createdAt } } }
   commits(last: 1) { nodes { commit { oid committedDate statusCheckRollup { contexts(first: 100) { nodes { __typename
     ... on CheckRun { name status conclusion startedAt checkSuite { workflowRun { databaseId createdAt workflow { databaseId name } } } }
-    ... on StatusContext { context state } } } } } } }`;
+    ... on StatusContext { context state } } } } } } }`
 
 // Search returns ids only, which is fast; the heavy fields are then fetched by id in parallel
 // batches. One search page with every field takes 3–5 seconds and pages can't run in parallel.
@@ -25,58 +26,59 @@ const SEARCH_IDS = `query($q: String!, $after: String) {
     pageInfo { hasNextPage endCursor }
     nodes { ... on PullRequest { id } }
   }
-}`;
-const BY_IDS = `query($ids: [ID!]!) { nodes(ids: $ids) { ... on PullRequest { ${PR_FIELDS} } } }`;
-const BATCH = 12;
-const CONCURRENCY = 4;
+}`
+const BY_IDS = `query($ids: [ID!]!) { nodes(ids: $ids) { ... on PullRequest { ${PR_FIELDS} } } }`
+const BATCH = 12
+const CONCURRENCY = 4
 
 // Runs fn over items with at most `limit` calls in flight; keeps the order.
 export async function mapLimit(items, limit, fn) {
-  const out = new Array(items.length);
-  let next = 0;
+  const out = Array.from({ length: items.length })
+  let next = 0
   const worker = async () => {
     while (next < items.length) {
-      const i = next++;
-      out[i] = await fn(items[i], i);
+      const i = next++
+      out[i] = await fn(items[i], i)
     }
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
-  return out;
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker))
+  return out
 }
 
-const chunk = (arr, n) => Array.from({ length: Math.ceil(arr.length / n) }, (_, i) => arr.slice(i * n, i * n + n));
+const chunk = (arr, n) => Array.from({ length: Math.ceil(arr.length / n) }, (_, i) => arr.slice(i * n, i * n + n))
 
 export function makeGh(cfg) {
   return function gh(query, variables = {}) {
-    if (!fs.existsSync(cfg.ghPath)) return Promise.reject(new Error(`${cfg.ghPath} not found (set ghPath in the config)`));
+    if (!fs.existsSync(cfg.ghPath))
+      return Promise.reject(new Error(`${cfg.ghPath} not found (set ghPath in the config)`))
     return new Promise((resolve, reject) => {
-      const child = spawn(cfg.ghPath, ["api", "graphql", "--input", "-"], {
+      const child = spawn(cfg.ghPath, ['api', 'graphql', '--input', '-'], {
         env: { ...process.env, ...cfg.ghEnv },
-        stdio: ["pipe", "pipe", "pipe"],
-      });
-      let out = "";
-      let err = "";
-      const timer = setTimeout(() => child.kill("SIGTERM"), 90_000);
-      child.stdout.on("data", (d) => (out += d));
-      child.stderr.on("data", (d) => (err += d));
-      child.on("error", reject);
-      child.on("close", (code) => {
-        clearTimeout(timer);
+        stdio: ['pipe', 'pipe', 'pipe'],
+      })
+      let out = ''
+      let err = ''
+      const timer = setTimeout(() => child.kill('SIGTERM'), 90_000)
+      child.stdout.on('data', (d) => (out += d))
+      child.stderr.on('data', (d) => (err += d))
+      child.on('error', reject)
+      child.on('close', (code) => {
+        clearTimeout(timer)
         // GraphQL answers with partial data plus errors; keep the data.
-        if (out.trim().startsWith("{")) {
+        if (out.trim().startsWith('{')) {
           try {
-            const res = JSON.parse(out);
-            if (res.data) return resolve(res);
-            return reject(new Error(`GraphQL: ${oneLine(JSON.stringify(res.errors || res))}`));
+            const res = JSON.parse(out)
+            if (res.data) return resolve(res)
+            return reject(new Error(`GraphQL: ${oneLine(JSON.stringify(res.errors || res))}`))
           } catch (e) {
-            return reject(e);
+            return reject(e)
           }
         }
-        reject(new Error(`gh exited ${code}: ${oneLine(err)}`));
-      });
-      child.stdin.end(JSON.stringify({ query, variables }));
-    });
-  };
+        reject(new Error(`gh exited ${code}: ${oneLine(err)}`))
+      })
+      child.stdin.end(JSON.stringify({ query, variables }))
+    })
+  }
 }
 
 export async function searchPrs(gh, cfg) {
@@ -85,42 +87,48 @@ export async function searchPrs(gh, cfg) {
     // PRs you opened in other people's repositories; the first search has the rest.
     `is:pr is:open archived:false author:${cfg.githubLogin} -user:${cfg.githubLogin}`,
     ...cfg.extraSearches,
-  ];
+  ]
   const idLists = await Promise.all(
     queries.map(async (q) => {
-      const ids = [];
-      let after = null;
+      const ids = []
+      let after = null
       for (let page = 0; page < 10; page++) {
-        const { data } = await gh(SEARCH_IDS, { q, after });
-        for (const node of data.search.nodes) if (node?.id) ids.push(node.id);
-        if (!data.search.pageInfo.hasNextPage) break;
-        after = data.search.pageInfo.endCursor;
+        const { data } = await gh(SEARCH_IDS, { q, after })
+        for (const node of data.search.nodes) if (node?.id) ids.push(node.id)
+        if (!data.search.pageInfo.hasNextPage) break
+        after = data.search.pageInfo.endCursor
       }
-      return ids;
+      return ids
     }),
-  );
-  const ids = [...new Set(idLists.flat())];
-  const batches = await mapLimit(chunk(ids, BATCH), CONCURRENCY, async (batch) => (await gh(BY_IDS, { ids: batch })).data.nodes);
-  const ignoredAuthors = new Set(cfg.ignoreAuthors.map((a) => a.toLowerCase()));
-  const ignoredRepos = new Set(cfg.ignoreRepos.map((r) => r.toLowerCase()));
+  )
+  const ids = [...new Set(idLists.flat())]
+  const batches = await mapLimit(
+    chunk(ids, BATCH),
+    CONCURRENCY,
+    async (batch) => (await gh(BY_IDS, { ids: batch })).data.nodes,
+  )
+  const ignoredAuthors = new Set(cfg.ignoreAuthors.map((a) => a.toLowerCase()))
+  const ignoredRepos = new Set(cfg.ignoreRepos.map((r) => r.toLowerCase()))
   return batches
     .flat()
     .filter((node) => node?.url)
     .map((raw) => normalizePr(raw, { ignoreChecks: cfg.ignoreChecks }))
-    .filter((pr) => !ignoredAuthors.has(pr.author.toLowerCase()) && !ignoredRepos.has(`${pr.owner}/${pr.repo}`.toLowerCase()));
+    .filter(
+      (pr) => !ignoredAuthors.has(pr.author.toLowerCase()) && !ignoredRepos.has(`${pr.owner}/${pr.repo}`.toLowerCase()),
+    )
 }
 
 // Drops failures of checks the config ignores (plain "check name" or "owner/repo:check name").
 export function filterCi(ci, ignore, repoFull) {
-  if (!ignore?.length || ci.status !== "failure") return ci;
-  const skip = (name) => ignore.some((i) => i === name || i.toLowerCase() === `${repoFull}:${name}`.toLowerCase());
-  const failing = ci.failing.filter((n) => !skip(n));
-  return failing.length ? { ...ci, failing } : { status: "success", failing: [] };
+  if (!ignore?.length || ci.status !== 'failure') return ci
+  const skip = (name) => ignore.some((i) => i === name || i.toLowerCase() === `${repoFull}:${name}`.toLowerCase())
+  const failing = ci.failing.filter((n) => !skip(n))
+  return failing.length ? { ...ci, failing } : { status: 'success', failing: [] }
 }
 
 export function normalizePr(raw, { now = Date.now(), ignoreChecks = [] } = {}) {
-  const owner = raw.repository.owner.login;
-  const repo = raw.repository.name;
+  const owner = raw.repository.owner.login
+  const repo = raw.repository.name
   return {
     key: `${owner}/${repo}#${raw.number}`.toLowerCase(),
     owner,
@@ -128,7 +136,7 @@ export function normalizePr(raw, { now = Date.now(), ignoreChecks = [] } = {}) {
     number: raw.number,
     url: raw.url,
     title: raw.title,
-    body: raw.body || "",
+    body: raw.body || '',
     isDraft: raw.isDraft,
     createdAt: raw.createdAt,
     updatedAt: raw.updatedAt,
@@ -138,64 +146,79 @@ export function normalizePr(raw, { now = Date.now(), ignoreChecks = [] } = {}) {
     // A fork PR's head branch lives in another repository, so it can't be a stack parent here.
     crossRepo: Boolean(raw.isCrossRepository),
     baseRef: raw.baseRefName,
-    author: (raw.author?.login || "ghost").replace(/\[bot\]$/i, ""),
-    authorIsBot: raw.author?.__typename === "Bot",
+    author: (raw.author?.login || 'ghost').replace(/\[bot\]$/i, ''),
+    authorIsBot: raw.author?.__typename === 'Bot',
     labels: (raw.labels?.nodes || []).map((l) => l.name),
     requested: (raw.reviewRequests?.nodes || []).map((n) => n.requestedReviewer?.login).filter(Boolean),
-    opinions: (raw.latestOpinionatedReviews?.nodes || []).map((r) => ({ state: r.state, login: r.author?.login, commit: r.commit?.oid })),
+    opinions: (raw.latestOpinionatedReviews?.nodes || []).map((r) => ({
+      state: r.state,
+      login: r.author?.login,
+      commit: r.commit?.oid,
+    })),
     // A review with only inline comments has an empty body; its first comment stands in for it.
-    reviews: (raw.reviews?.nodes || []).map((r) => ({ state: r.state, body: r.body || r.comments?.nodes?.[0]?.body || "", login: r.author?.login, commit: r.commit?.oid, at: r.submittedAt })),
-    comments: (raw.comments?.nodes || []).map((c) => ({ body: c.body || "", login: c.author?.login, at: c.createdAt })),
+    reviews: (raw.reviews?.nodes || []).map((r) => ({
+      state: r.state,
+      body: r.body || r.comments?.nodes?.[0]?.body || '',
+      login: r.author?.login,
+      commit: r.commit?.oid,
+      at: r.submittedAt,
+    })),
+    comments: (raw.comments?.nodes || []).map((c) => ({ body: c.body || '', login: c.author?.login, at: c.createdAt })),
     headCommittedAt: raw.commits?.nodes?.[0]?.commit?.committedDate || null,
     ci: filterCi(ciStatus(raw, now), ignoreChecks, `${owner}/${repo}`),
-  };
+  }
 }
 
 const REF_FIELDS = `__typename
   ... on Issue { number title url state labels(first: 20) { nodes { name } } milestone { title dueOn } repository { name } }
-  ... on PullRequest { number title url state }`;
-const PROJECT_FIELDS = `projectItems(first: 5) { nodes { fieldValueByName(name: "Priority") { ... on ProjectV2ItemFieldSingleSelectValue { name } } } }`;
+  ... on PullRequest { number title url state }`
+const PROJECT_FIELDS = `projectItems(first: 5) { nodes { fieldValueByName(name: "Priority") { ... on ProjectV2ItemFieldSingleSelectValue { name } } } }`
 
 // Looks up `#n` references so issues (with priority labels) and PRs can be told apart.
 // Returns Map "owner/repo#n" -> { type: "Issue"|"PullRequest", title, url, state, labels, projectPriority }.
 export async function resolveRefs(gh, refs) {
-  const out = new Map();
-  const list = [...new Map(refs.map((r) => [`${r.owner}/${r.repo}#${r.number}`.toLowerCase(), r])).entries()];
+  const out = new Map()
+  const list = [...new Map(refs.map((r) => [`${r.owner}/${r.repo}#${r.number}`.toLowerCase(), r])).entries()]
   await mapLimit(chunk(list, 20), CONCURRENCY, async (batch) => {
     const build = (projects) =>
       `{ ${batch
         .map(
           ([, r], j) =>
             `r${j}: repository(owner: ${JSON.stringify(r.owner)}, name: ${JSON.stringify(r.repo)}) { issueOrPullRequest(number: ${r.number}) { ${REF_FIELDS}${
-              projects ? ` ... on Issue { ${PROJECT_FIELDS} }` : ""
+              projects ? ` ... on Issue { ${PROJECT_FIELDS} }` : ''
             } } }`,
         )
-        .join("\n")} }`;
-    let res;
+        .join('\n')} }`
+    let res
     try {
-      res = await gh(build(true));
+      res = await gh(build(true))
     } catch {
       // A token without project access fails the whole query; retry without project fields.
-      res = await gh(build(false));
+      res = await gh(build(false))
     }
     batch.forEach(([key], j) => {
-      const node = res.data[`r${j}`]?.issueOrPullRequest;
-      if (!node) return;
+      const node = res.data[`r${j}`]?.issueOrPullRequest
+      if (!node) return
       out.set(key, {
         type: node.__typename,
         title: node.title,
         url: node.url,
         state: node.state,
         labels: (node.labels?.nodes || []).map((l) => l.name),
-        milestone: node.milestone ? { name: node.milestone.title, targetDate: node.milestone.dueOn?.slice(0, 10) || null, sortOrder: null } : null,
+        milestone: node.milestone
+          ? { name: node.milestone.title, targetDate: node.milestone.dueOn?.slice(0, 10) || null, sortOrder: null }
+          : null,
         project: node.repository?.name || null,
         projectPriority: (node.projectItems?.nodes || []).map((n) => n.fieldValueByName?.name).find(Boolean) || null,
-      });
-    });
-  });
-  return out;
+      })
+    })
+  })
+  return out
 }
 
 function oneLine(s, n = 300) {
-  return String(s || "").replace(/\s+/g, " ").trim().slice(0, n);
+  return String(s || '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, n)
 }

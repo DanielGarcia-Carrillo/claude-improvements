@@ -83,6 +83,7 @@ A PR lands in the first bucket that matches:
    reply is a maintainer's, so the PR waits instead.
 
    **Snooze** hides a PR until it gets a new commit.
+
 2. **Needs fixes (agents):** a verifier found issues at the head, CI fails (drafts excluded),
    it has a merge conflict, you requested changes, or your comment has no agent reply yet.
 3. **Needs agent review:** no independent review at the head. This is never your review: an
@@ -95,6 +96,7 @@ A PR lands in the first bucket that matches:
 verifier. It counts from a PR comment, a PR review, or a comment on a linked Linear issue.
 
 **How a PR links to issues:**
+
 - Linear: keys of the configured teams in the title or body, plus Linear attachments that
   point at the PR.
 - GitHub: `#12`, `owner/repo#12` and issue URLs in repositories of `refOwners`.
@@ -104,6 +106,7 @@ rank, the oldest PR comes first.
 
 **Inherited priority:** a PR ranks at least as high as the work waiting on it. Waiting work is
 anything downstream of the PR, followed transitively:
+
 - PRs stacked on it;
 - open issues that its linked issues block (Linear "blocks" relations);
 - the PRs that implement those issues, and whatever they block in turn.
@@ -118,6 +121,7 @@ The **Inherit priority** toggle switches back to each PR's own priority.
 The Milestones tab groups every open issue by project and milestone. That covers Linear issues
 of the configured teams, and GitHub issues that open PRs link to, grouped by repository and
 GitHub milestone.
+
 - **Each group's header:** its due date, how many tasks are started, how many have no
   priority, and how many linked PRs need you.
 - **Each task:** its open PRs, colored by queue section.
@@ -136,14 +140,14 @@ in the middle. Each stack is drawn as a tower, with a stack's PRs one under anot
 branches indented. The towers are packed into columns and grouped into bands by queue section.
 Issues and sessions sit level with the PRs they connect to.
 
-| Edges | Source |
-|---|---|
-| Issue to PR | The links above |
-| Stacks | A PR whose base branch is another open PR's head branch |
-| PR mentions | References to other open PRs |
-| Issue parents, blocking and related issues | Linear |
-| Sessions to PRs | The Claude desktop app's session records, pr-watch subscriptions, and verifier labels |
-| Spawned and forked sessions | The desktop app's session records |
+| Edges                                      | Source                                                                                |
+| ------------------------------------------ | ------------------------------------------------------------------------------------- |
+| Issue to PR                                | The links above                                                                       |
+| Stacks                                     | A PR whose base branch is another open PR's head branch                               |
+| PR mentions                                | References to other open PRs                                                          |
+| Issue parents, blocking and related issues | Linear                                                                                |
+| Sessions to PRs                            | The Claude desktop app's session records, pr-watch subscriptions, and verifier labels |
+| Spawned and forked sessions                | The desktop app's session records                                                     |
 
 The session stores are other programs' internal files. They are read best-effort, and a
 format change only empties that part of the graph.
@@ -151,5 +155,16 @@ format change only empties that part of the graph.
 ## Test
 
 ```bash
-node --test tools/pr-queue/test/
+mise run pr-queue:check
 ```
+
+That runs oxlint and `oxfmt --check` with this folder's `.oxlintrc.json` and
+`.oxfmtrc.json` (the rules mods/new-project uses), then the tests under Node's
+built-in coverage: it fails below 90% of lines, or 85% of branches or
+functions. `mise run verify` includes it, and the pre-commit hook formats and
+lints staged files here. `mise exec -- oxfmt` (run in this folder) rewrites
+files to the house format.
+
+The tests use synthetic data and fakes for `gh`, Linear and the network. The
+LaunchAgent calls in `lib/install.mjs` change the login session, so the tests
+leave them alone and cover only the plist it writes.

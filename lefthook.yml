@@ -1,4 +1,4 @@
-# Format and lint the staged shell files before checking their spelling.
+# Format and lint the staged shell and pr-queue files before checking their spelling.
 pre-commit:
   parallel: true
   jobs:
@@ -12,6 +12,18 @@ pre-commit:
             stage_fixed: true
           - name: spelling
             run: mise exec -- typos --force-exclude {staged_files}
+    # pr-queue's formatter, then its linter, on its staged files.
+    - name: pr-queue
+      root: tools/pr-queue/
+      glob: 'tools/pr-queue/**'
+      group:
+        piped: true
+        jobs:
+          - name: format
+            run: mise exec -- oxfmt --no-error-on-unmatched-pattern {staged_files}
+            stage_fixed: true
+          - name: lint
+            run: mise exec -- oxlint --deny-warnings {staged_files}
     - name: spelling-other
       exclude: '*.{sh,bash,ksh,bats}'
       run: mise exec -- typos --force-exclude {staged_files}
