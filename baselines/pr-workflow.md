@@ -124,6 +124,13 @@ Each inline comment:
 
 Give each inline comment `path`, `line` and `side: RIGHT` (`side: LEFT` for a deleted line), plus `start_line` for a range. A finding in a changed file but outside its diff gets a file-level thread instead: after submitting the review, `POST /repos/<owner>/<repo>/pulls/<n>/comments` with `subject_type: file` and the same comment format. GitHub rejects the whole review if any comment's line isn't part of the diff. If that happens, make that finding a file-level thread and submit again.
 
+**Where a finding goes.** One finding gets one thread, however many places it shows up.
+
+- **Several sites:** one inline comment on the site that best shows the problem, or on its root cause if there is one. It lists the other sites as `path:line`, and the body line ends "(n sites)". Settling that thread settles every site.
+- **Caused by a changed line, but surfacing in unchanged code** (for example a dependency bump that breaks a caller): anchor it on the changed line that causes it, and name where it surfaces.
+- **A whole file:** a file-level thread.
+- **The whole PR** (the approach, a missing piece, the scope): the body, settled through the record. If it mostly concerns one file, also open a file-level thread there so it can be resolved in the UI.
+
 **The first two lines are the contract.**
 
 - Line 1 is the verdict, unchanged from earlier verdicts so existing greps keep working: `**Verify <short-sha>: CLEAN**` or `**Verify <short-sha>: FINDINGS**`, then ` · ` and the reviewer label. Use the first 8 characters of the head SHA. CLEAN means no unresolved blocking findings, whether new or outstanding from an earlier verify; otherwise FINDINGS.
@@ -151,7 +158,7 @@ Give each inline comment `path`, `line` and `side: RIGHT` (`side: LEFT` for a de
 **Sections.** Keep the order. Omit a section that would be empty, except Findings ("None." when there are none) and Earlier comments on a re-verify. Omit **Focus** when there was none.
 
 - **Reviewer line:** one line for agent, model, scope, branch and base. Leave the account of what each commit changed for **What I read**.
-- **Findings:** use the severity policy and its `[severity] [blocking|nonblocking] path:line` format. In the body, every finding is one sentence of about 30 words at most; the reasoning lives in its inline comment. A finding outside every changed file (an unchanged file, the PR description, the whole design) has no thread, so its **Fails when** and **Fix** go in the details block under the list. **Fails when** and **Fix** are required for critical, high and medium findings, wherever they go.
+- **Findings:** use the severity policy and its `[severity] [blocking|nonblocking] path:line` format. In the body, every finding is one sentence of about 30 words at most; the reasoning lives in its inline comment. A finding with no thread (see "Where a finding goes") has its **Fails when** and **Fix** in the details block under the list. **Fails when** and **Fix** are required for critical, high and medium findings, wherever they go.
 - **Earlier comments:** the **Outstanding** line counts what is still open. It links every unresolved review thread, the verifier's own and other reviewers' (CodeRabbit, Copilot, Daniel's line comments). The table holds only items that have no thread: Daniel's review summaries, PR comments, findings outside every changed file, and findings from before this format. Give each row one of:
   - **Fixed**, with the commit, once a verifier confirmed it;
   - **Deferred**, with a link to the task created for it;
@@ -173,13 +180,13 @@ Give each inline comment `path`, `line` and `side: RIGHT` (`side: LEFT` for a de
   - For a finding still open, it replies "Still open at `<head>`" and lists the finding with "(open since `<short>`)" linking to its thread.
   - It never opens a second thread for the same finding.
 - **Daniel** can resolve any thread in the UI.
-- **Agents** resolve threads with GraphQL `resolveReviewThread` and read them with `reviewThreads { isResolved isOutdated comments }`.
+- **Agents** resolve threads with GraphQL `resolveReviewThread`. They read them with GraphQL `reviewThreads { isResolved resolvedBy { login } isOutdated path line comments }`, or with REST `GET /repos/<owner>/<repo>/pulls/<n>/comments`. The per-review endpoint (`…/reviews/<id>/comments`) returns `line: null`, so a re-verify can't match its threads from it.
 - A blocking finding counts as resolved only when Daniel resolved its thread, or the thread holds the verifier's "Confirmed at `<head>`" reply. Agents all resolve as `dgc-agent[bot]`, so who resolved a thread can't tell them apart.
 - A blocking finding with no thread is settled in the record instead. A later verify or delta check by the verifier marks it **Fixed** or **Rebutted** in its Earlier comments table, or Daniel accepts it in a PR comment.
 
 **Superseded records.** Each verifier has one current review on a PR. After submitting a new review, the verifier hides the earlier verify reviews and verify comments on that PR that it supersedes: those for an older head, or for the same head from the same `reviewer` and `session`. Agents share one identity, so never hide another verifier's review at the current head; a PR with two verifiers keeps one current review from each. Hide them as outdated through GraphQL `minimizeComment` (`classifier: OUTDATED`; it accepts reviews as well as comments), using the `dgc-agent` app. Their text stays and the API still returns them, so the PR queue and the history are unaffected. Their inline threads stay too, and are settled one by one as above. Never hide anything a person or another bot wrote, and never edit an earlier record.
 
-**Public repositories:** write `session=-` in both markers, and leave the session out of the reviewer line and the `<sub>` provenance lines. Leave out Linear keys and the names of private projects (see the global rules). On private repositories, include the session ID.
+**Public repositories:** write `session=-` in both markers, and leave the session out of the reviewer line and the `<sub>` provenance lines. Leave out Linear keys and the names of private projects (see the global rules). On private repositories, include the session ID: the Claude desktop app's `local_…` session ID when the session runs there, since it links to the session; otherwise the CLI's session ID, or Codex's.
 
 **Provenance.** Every inline comment and every verifier reply in a thread says who wrote it, because all agents post as `dgc-agent[bot]`. Use the `<sub>` line: persona, the verify and finding it belongs to, and the session. On public repositories leave out the session there too. An inline comment also carries the hidden `verify-finding:v1` marker, so a re-verify can find its own threads and tell them from an implementer's. A verifier's reply looks like this:
 
@@ -218,6 +225,16 @@ Outstanding: <none | the open threads and rows from Earlier comments, each with 
 ````
 
 When there is no PR yet, post the full template on Linear instead and leave out the `<details>` tags and the marker. Put each finding's **Fails when** and **Fix** under it, since there are no threads.
+
+## Opening a PR as a draft or ready for review
+
+Whether an agent may push or open a PR at all still follows the repository's rules. Once it may, this decides the PR's starting state (Daniel, 2026-12-10):
+
+- **Public repository Daniel owns:** open it ready for review once the local verify passes. Its CI costs nothing, so there's no reason to hold it back.
+- **Private repository:** open it as a draft, because marking it ready starts paid CI. Open it ready for review only when a fresh-context review is already CLEAN at the head being pushed, or when the change is a small documentation or configuration fix.
+- **Someone else's public repository:** a draft on Daniel's fork first, following the `upstream-pr` skill. That draft is where the change is checked before the upstream sees it.
+
+With `gh pr create`, pass `--draft` or leave it out. With Graphite, `gt submit --draft` or `gt submit --publish`. `gt submit` acts as the `dgc-agent` bot, like `gh`. It also pushes every downstack branch, so use it only when you own the whole downstack; otherwise push your own branch with `git push` and open the PR with `gh`.
 
 ## Moving a draft PR to ready for review
 
