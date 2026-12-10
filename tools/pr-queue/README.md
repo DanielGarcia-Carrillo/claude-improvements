@@ -112,7 +112,10 @@ login in `agentLogins`) replied "Confirmed at" with its `<sub>` provenance line.
 agent resolved without that reply stays open, since all agents resolve as the same bot. A
 blocking finding that isn't settled keeps the PR in "Needs fixes", even when the verdict at the
 head is CLEAN. The verdict itself still comes from the verify reviews at the head, where any
-CLEAN wins over FINDINGS.
+CLEAN wins over FINDINGS. pr-queue reads every review thread, paging back when a PR has more
+than 50, and each thread's root comment with its newest 10 replies. It fetches older replies
+only for a blocking finding they could still settle: one that isn't resolved and has no
+"Confirmed at" among its newest replies.
 
 **Approval carry-over:** when your approval covers a later head because the new commits only
 address your feedback, an agent records it in a PR comment that starts with
