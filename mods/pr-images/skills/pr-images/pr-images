@@ -30,9 +30,10 @@ die() {
   exit 1
 }
 lower() { tr '[:upper:]' '[:lower:]' <<<"$1"; }
-# Escape what would end a Markdown link label early.
+# Escape what would end a Markdown link label early; line breaks become spaces.
 md_label() {
-  local s=${1//\\/\\\\}
+  local s=${1//[$'\n\r']/ }
+  s=${s//\\/\\\\}
   s=${s//\[/\\[}
   s=${s//\]/\\]}
   printf '%s' "$s"
