@@ -145,7 +145,8 @@ async function post(path, body) {
 function reviewCell(p) {
   const r = p.review,
     out = []
-  if (r.approvedAtHead) out.push(h('div', { class: 'v-CLEAN' }, 'you approved'))
+  if (r.approvedAtHead)
+    out.push(h('div', { class: 'v-CLEAN' }, r.approvalCarried ? 'you approved (carried over)' : 'you approved'))
   if (r.verdictAtHead)
     out.push(
       h(
@@ -161,7 +162,7 @@ function reviewCell(p) {
       d.blocking !== null ? `${d.blocking} blocking` : null,
       d.nonblocking !== null ? `${d.nonblocking} nonblocking` : null,
       d.outstanding ? `${d.outstanding} outstanding` : null,
-      d.scope === 'delta' ? 'delta' : null,
+      d.scope === 'delta' ? 'delta check' : null,
     ].filter(Boolean)
     if (counts.length) out.push(h('div', { class: 'sub' }, counts.join(' · ')))
     if (d.waitingOn?.length) out.push(h('div', { class: 'sub' }, `left: ${d.waitingOn.join(', ')}`))

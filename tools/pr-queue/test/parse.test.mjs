@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { parseGithubRefs, parseIssueKeys, parseVerdicts, prKeyFromUrl, shaMatches } from '../lib/parse.mjs'
+import {
+  parseApprovalCarryovers,
+  parseGithubRefs,
+  parseIssueKeys,
+  parseVerdicts,
+  prKeyFromUrl,
+  shaMatches,
+} from '../lib/parse.mjs'
 import { HEAD } from './fixtures.mjs'
 
 test('verdicts: bold header with a verifier label', () => {
@@ -180,4 +187,19 @@ test('verdicts: a marker missing optional keys leaves them null', () => {
     [v.head, v.blocking, v.nonblocking, v.outstanding, v.scope, v.reviewer, v.waitingOn],
     [FULL, null, null, null, null, null, null],
   )
+})
+
+test('approval carry-over records: header plus marker, both shas checked', () => {
+  const A = '0f0e0d0c0b0a09080706050403020100ffeeddcc'
+  const rec = (a = A, h = FULL, arrow = '→') =>
+    `**Approval carries over: \`${A.slice(0, 8)}\` ${arrow} \`${FULL.slice(0, 8)}\`** · Codex\n<!-- approval-carryover:v1 approved=${a} head=${h} -->\n\n- item`
+  assert.deepEqual(parseApprovalCarryovers(rec()), [{ approved: A, head: FULL }])
+  assert.deepEqual(parseApprovalCarryovers(rec(A, FULL, '->')), [{ approved: A, head: FULL }])
+  assert.deepEqual(parseApprovalCarryovers(rec(A.toUpperCase())), [{ approved: A, head: FULL }])
+  // A marker that disagrees with the header, is short, or is missing counts for nothing.
+  assert.deepEqual(parseApprovalCarryovers(rec(A, BASE)), [])
+  assert.deepEqual(parseApprovalCarryovers(rec(A.slice(0, 8))), [])
+  assert.deepEqual(parseApprovalCarryovers(rec().replace(/\n<!--.*-->/, '')), [])
+  assert.deepEqual(parseApprovalCarryovers('See **Approval carries over: `0f0e0d0c` → `a1b2c3d4`**'), [])
+  assert.deepEqual(parseApprovalCarryovers(null), [])
 })

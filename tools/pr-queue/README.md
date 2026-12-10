@@ -69,7 +69,8 @@ A PR lands in the first bucket that matches:
 
 1. **Needs you:**
    - your review is requested and you haven't approved the current head; or
-   - your approval is on an older commit and the PR is ready again; or
+   - your approval is on an older commit and the PR is ready again, with no carry-over
+     record for the current head (below); or
    - it's under your own account, isn't a draft, and has been reviewed at its head, so it
      needs your go.
 
@@ -94,6 +95,22 @@ A PR lands in the first bucket that matches:
 **What counts as a verifier verdict:** a line that starts with `**Verify <sha>: CLEAN**` or
 `**Verify <sha>: FINDINGS**`, or the same as a heading. An optional `· <label>` names the
 verifier. It counts from a PR comment, a PR review, or a comment on a linked Linear issue.
+When the next line is a hidden `<!-- verify:v1 key=value … -->` marker (the shared PR guide's
+verifier evidence format), its full `head` sha decides whether the verdict names the head, and
+the review column shows its blocking, nonblocking and outstanding counts and the gates left
+before merge (`waiting_on`). A delta check (`scope=delta`) at the new head counts like any
+other verdict and is labeled "delta check". Verdicts without a marker, or with a malformed one
+or one that disagrees with its verdict line, count as before, with no counts shown.
+
+**Approval carry-over:** when your approval covers a later head because the new commits only
+address your feedback, an agent records it in a PR comment that starts with
+`**Approval carries over: `<approved>`→`<head>`**` and, on the next line,
+`<!-- approval-carryover:v1 approved=<full sha> head=<full sha> -->`. If `head` is the PR's
+head and `approved` is the commit of your latest approval, the PR counts as approved at head:
+no "re-approve" reason and no "approval stale" badge, but an "approval carried over" badge.
+The record counts only from the PR's bot author, a login in `agentLogins`, or your account
+with the agent footer or a model `Co-Authored-By:` trailer. A record for an older head counts
+for nothing.
 
 **How a PR links to issues:**
 

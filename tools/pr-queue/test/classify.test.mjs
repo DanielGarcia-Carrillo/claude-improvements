@@ -266,3 +266,57 @@ test('a verify:v1 marker gives counts and gates, and its full head decides the m
   // An older verdict without a marker still counts, with no detail.
   assert.equal(classifyPr(pr({ comments: [verify(HEAD, 'CLEAN')] }), ctx()).review.verdictDetail, null)
 })
+
+const carry = (
+  approved,
+  head,
+  login = 'agent-bot',
+  footer = '\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)',
+) => ({
+  login,
+  body: `**Approval carries over: \`${approved.slice(0, 8)}\` → \`${head.slice(0, 8)}\`** · Claude Code\n<!-- approval-carryover:v1 approved=${approved} head=${head} -->\n\n- rename: fixed${footer}`,
+})
+
+test('an approval carry-over record to the current head counts as approved at head', () => {
+  const base = { opinions: [approval(OLD)] }
+  const c = classifyPr(pr({ ...base, comments: [verify(HEAD, 'CLEAN'), carry(OLD, HEAD)] }), ctx())
+  assert.equal(c.review.approvedAtHead, true)
+  assert.equal(c.review.approvalCarried, true)
+  assert.equal(c.review.staleApproval, false)
+  assert.ok(c.badges.includes('approval carried over'))
+  assert.ok(!c.badges.includes('approval stale'))
+  assert.ok(!c.reasons.some((r) => /re-approve/.test(r)))
+  assert.equal(c.bucket, 'waiting')
+  // Agent text from your own account counts; your plain comment and other people's don't.
+  const mineAgent = classifyPr(pr({ ...base, comments: [carry(OLD, HEAD, 'owner-human')] }), ctx())
+  assert.equal(mineAgent.review.approvalCarried, true)
+  for (const rec of [carry(OLD, HEAD, 'owner-human', ''), carry(OLD, HEAD, 'stranger')]) {
+    const c2 = classifyPr(pr({ ...base, comments: [verify(HEAD, 'CLEAN'), rec] }), ctx())
+    assert.equal(c2.review.approvalCarried, false)
+    assert.ok(c2.badges.includes('approval stale'))
+  }
+  // An agent login from the config counts too.
+  const cfgAgent = classifyPr(pr({ ...base, comments: [carry(OLD, HEAD, 'helper')] }), ctx({ agentLogins: ['helper'] }))
+  assert.equal(cfgAgent.review.approvalCarried, true)
+})
+
+test('a carry-over record for an older head or another approval counts for nothing', () => {
+  const MID = '1111111111111111111111111111111111111111'
+  const older = classifyPr(pr({ opinions: [approval(OLD)], comments: [verify(HEAD, 'CLEAN'), carry(OLD, MID)] }), ctx())
+  assert.equal(older.review.approvedAtHead, false)
+  assert.match(older.reasons[0], /re-approve/)
+  // The record names an approval that isn't your latest one.
+  const other = classifyPr(pr({ opinions: [approval(MID)], comments: [carry(OLD, HEAD)] }), ctx())
+  assert.equal(other.review.approvalCarried, false)
+  // Without an approval there is nothing to carry over.
+  assert.equal(classifyPr(pr({ comments: [carry(OLD, HEAD)] }), ctx()).review.approvedAtHead, false)
+})
+
+test('a delta check at the new head counts as a verdict at head', () => {
+  const BASE = '0123456789abcdef0123456789abcdef01234567'
+  const body = `**Verify ${HEAD.slice(0, 8)}: CLEAN** · Claude Code verifier\n<!-- verify:v1 verdict=CLEAN head=${HEAD} base=${BASE} blocking=0 nonblocking=0 outstanding=0 scope=delta reviewer=claude-code session=- waiting_on=none -->`
+  const c = classifyPr(pr({ comments: [verify(OLD, 'CLEAN'), { login: 'agent-bot', body }] }), ctx())
+  assert.equal(c.review.verdictAtHead, 'CLEAN')
+  assert.equal(c.review.verdictDetail.scope, 'delta')
+  assert.equal(c.review.staleVerdict, false)
+})

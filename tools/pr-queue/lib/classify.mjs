@@ -1,7 +1,7 @@
 // Sorts each open PR into one bucket and gives it a rank. Pure: the inputs are the normalized
 // PR (see github.mjs) and a context of linked issues, snoozes and configuration.
 
-import { parseVerdicts, shaMatches } from './parse.mjs'
+import { parseApprovalCarryovers, parseVerdicts, shaMatches } from './parse.mjs'
 
 export const BUCKETS = [
   {
@@ -80,6 +80,9 @@ const unquoted = (text) =>
     .split('\n')
     .filter((l) => !/^[ \t]*>/.test(l))
     .join('\n')
+// Only an explicit agent marker (footer, trailer or verifier header), without the report
+// heuristic: every carry-over record cites commits, so that heuristic would accept any of them.
+const hasAgentMarker = (body) => AGENT_TEXT.test(unquoted(body))
 export const isAgentText = (body) => {
   const b = unquoted(body)
   return AGENT_TEXT.test(b) || looksLikeReport(b)
@@ -99,13 +102,31 @@ const NOT_A_REPLY = new Set([
   'renovate',
 ])
 
+// Logins whose comments are an agent's: `agentLogins` and the PR's bot author.
+const agentLogins = (pr, ctx) => new Set([...(ctx.agentLogins || []), ...(pr.authorIsBot ? [pr.author] : [])].map(norm))
+
+// True when an agent recorded that your approval at `approved` carries over to the current head:
+// a carry-over record naming both full shas, posted by an agent login or from your account with
+// an agent footer or trailer. A record for an older head counts for nothing.
+function approvalCarriedOver(pr, ctx, approved) {
+  if (!approved || !pr.headSha) return false
+  const me = norm(ctx.login)
+  const agents = agentLogins(pr, ctx)
+  const head = pr.headSha.toLowerCase()
+  return [...(pr.comments || []), ...(pr.reviews || [])].some((c) => {
+    const login = norm(c.login)
+    if (!agents.has(login) && !(login === me && hasAgentMarker(c.body))) return false
+    return parseApprovalCarryovers(c.body).some((r) => r.head === head && r.approved === approved.toLowerCase())
+  })
+}
+
 // Your latest comment or review on the PR when nothing an agent did came after it (no agent
 // comment or review, no new head commit). Returns its time, or null when the ball isn't with agents.
 // Your approvals ask nothing. On someone else's repository (an upstream PR) any other person's
 // comment answers, since maintainers reply there rather than agents.
 export function awaitingAgent(pr, ctx) {
   const me = norm(ctx.login)
-  const agents = new Set([...(ctx.agentLogins || []), ...(pr.authorIsBot ? [pr.author] : [])].map(norm))
+  const agents = agentLogins(pr, ctx)
   const upstream = norm(pr.owner) !== me
   const bots = new Set([...NOT_A_REPLY, ...(ctx.reviewBots || []).map(norm)])
   let mine = null,
@@ -171,7 +192,12 @@ export function reviewState(pr, ctx) {
 
   const mine = (pr.opinions || []).filter((o) => norm(o.login) === me)
   const latestMine = mine[mine.length - 1]
-  const approvedAtHead = latestMine?.state === 'APPROVED' && shaMatches(latestMine.commit, head)
+  const approvedExactly = latestMine?.state === 'APPROVED' && shaMatches(latestMine.commit, head)
+  // An agent's carry-over record extends your latest approval to a head that only addresses your
+  // feedback, so it counts as approved at head.
+  const approvalCarried =
+    latestMine?.state === 'APPROVED' && !approvedExactly && approvalCarriedOver(pr, ctx, latestMine.commit)
+  const approvedAtHead = approvedExactly || approvalCarried
   const staleApproval = latestMine?.state === 'APPROVED' && !approvedAtHead
   const changesRequested = latestMine?.state === 'CHANGES_REQUESTED' && shaMatches(latestMine.commit, head)
   const requested = (pr.requested || []).some((l) => norm(l) === me)
@@ -185,6 +211,7 @@ export function reviewState(pr, ctx) {
     botSkipped,
     reviewedAtHead: Boolean(verdictAtHead) || botReviewsAtHead.length > 0,
     approvedAtHead,
+    approvalCarried,
     staleApproval,
     changesRequested,
     requested,
@@ -202,6 +229,7 @@ export function classifyPr(pr, ctx) {
   if (pr.isDraft) badges.push('draft')
   if (own) badges.push('your account')
   if (r.staleApproval) badges.push('approval stale')
+  if (r.approvalCarried) badges.push('approval carried over')
   if (r.staleVerdict) badges.push('verify stale')
   if (r.botSkipped) badges.push('CodeRabbit skipped')
 

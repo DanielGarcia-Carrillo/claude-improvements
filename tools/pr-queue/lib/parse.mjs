@@ -80,6 +80,30 @@ function parseVerifyMarker(text, end, v) {
   return { head, ...counts, scope, reviewer: kv.get('reviewer') ?? null, waitingOn }
 }
 
+// An approval carry-over record (see "When an approval carries over" in the shared PR guide):
+// `**Approval carries over: `<short>` → `<short>`** · <agent>` with an `approval-carryover:v1`
+// marker on the next line naming both full shas. Returns [{approved, head}]; a record whose
+// marker is missing, malformed or disagrees with its header line is skipped.
+const CARRYOVER =
+  /^\*\*Approval carries over:[ \t]*`([0-9a-f]{7,40})`[ \t]*(?:→|->)[ \t]*`([0-9a-f]{7,40})`\*\*[^\n]*\r?\n[ \t]*<!--[ \t]*approval-carryover:v1[ \t]+((?:[a-z_]+=\S+[ \t]*)+)-->[ \t]*$/gim
+
+const fullOf = (sha, short) => /^[0-9a-f]{40}$/.test(sha || '') && sha.startsWith(short.toLowerCase())
+
+export function parseApprovalCarryovers(text) {
+  const out = []
+  for (const m of String(text || '').matchAll(CARRYOVER)) {
+    const kv = Object.fromEntries(
+      m[3]
+        .trim()
+        .split(/[ \t]+/)
+        .map((p) => [p.slice(0, p.indexOf('=')), p.slice(p.indexOf('=') + 1).toLowerCase()]),
+    )
+    if (!fullOf(kv.approved, m[1]) || !fullOf(kv.head, m[2])) continue
+    out.push({ approved: kv.approved, head: kv.head })
+  }
+  return out
+}
+
 // True when a (possibly abbreviated) sha names the given full head sha.
 export const shaMatches = (sha, head) => Boolean(sha && head && head.toLowerCase().startsWith(sha.toLowerCase()))
 
