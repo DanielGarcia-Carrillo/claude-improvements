@@ -83,10 +83,10 @@ The last version says where the work came from and why it matters, warns that so
 ### Checks
 
 - Bad — Tested locally. All tests pass.
-- Good — `mise run verify` passes.
+- Good — `mise run verify` passes at `5ec8065`.
 - Best — `mise run verify` passes at `5ec8065`: spelling, shell checks and 70 pr-queue tests. The browser code in `public/` has no tests; I clicked through the header buttons and Shift+Enter in Chrome.
 
-Naming the commit tells the reviewer whether the evidence still applies. Naming the gap tells them where to look.
+Naming the commit tells the reviewer whether the evidence still applies. The last version also says what ran and names the gap, which tells them where to look.
 
 ### Issue links
 
