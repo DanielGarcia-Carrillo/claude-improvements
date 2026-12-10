@@ -9,8 +9,9 @@ in PR descriptions, comments and reviews.
 [`pr-images`](skills/pr-images/pr-images) commits the files to the same
 repository under `refs/agent-assets/main`, through the Git Data API, and
 prints Markdown image lines linked by commit SHA. The files keep the
-repository's visibility. Videos also get an animated GIF preview, because
-GitHub doesn't play a video stored in a repository. See
+repository's visibility. Videos also get an animated GIF preview and a
+visible link to the video, because GitHub doesn't play a video stored in a
+repository. See
 [SKILL.md](skills/pr-images/SKILL.md) for usage and limits.
 
 In this checkout, invoke `$pr-images` in Codex or `/pr-images` in Claude Code.

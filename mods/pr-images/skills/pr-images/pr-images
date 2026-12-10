@@ -145,8 +145,17 @@ for i in "${!paths[@]}"; do
   case "${kinds[i]}" in
     image) printf '![%s](%s/%s?raw=true)\n' "$label" "$prefix" "$path" ;;
     video)
-      printf '[![%s (preview; select to open the video)](%s/%s?raw=true)](%s/%s?raw=true)\n' \
+      # The GIF links to the video too, but nothing marks it as a link, so a
+      # visible text link follows it.
+      size=$(wc -c <"${uploads[i]}")
+      if ((size >= 1024 * 1024)); then
+        size="$(((size + 524288) / 1048576)) MB"
+      else
+        size="$(((size + 1023) / 1024)) KB"
+      fi
+      printf '[![%s, animated preview](%s/%s?raw=true)](%s/%s?raw=true)\n' \
         "$label" "$prefix" "${paths[i + 1]}" "$prefix" "$path"
+      printf '[▶ Play the video: %s (%s)](%s/%s?raw=true)\n' "$label" "$size" "$prefix" "$path"
       ;;
     preview) ;; # printed with its video
     *) die "internal error: unknown kind ${kinds[i]}" ;;
