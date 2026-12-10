@@ -1,12 +1,14 @@
 // Keep Vitest worker coverage and native Node subprocess coverage separate
 // until both collectors have remapped their locations to source.
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, readFileSync, rmSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { resolve, sep } from 'node:path'
 
 import coverageMap from 'istanbul-lib-coverage'
 import coverageReport from 'istanbul-lib-report'
 import reports from 'istanbul-reports'
+
+import { browserCoverageReports, mergeApplicationCoverage } from './merge-application-coverage.mjs'
 
 function run(command, args, env = process.env) {
   const result = spawnSync(command, args, { stdio: 'inherit', env })
@@ -36,17 +38,31 @@ function reportTooling(unit, native) {
   for (const reporter of ['text', 'html', 'cobertura']) reports.create(reporter).execute(context)
 }
 
+const measureApplication = process.argv.includes('--application')
 const raw = resolve('coverage/node')
-for (const path of [
+const outputs = [
   raw,
   'coverage/unit',
   'coverage/native',
   'coverage/tooling',
   'coverage/checks/tooling-cobertura-coverage',
-])
-  rmSync(path, { recursive: true, force: true })
+]
+if (measureApplication) {
+  outputs.push(
+    'coverage/istanbul',
+    'coverage/merged',
+    'coverage/browser-build',
+    'coverage/app',
+    'coverage/checks/app-cobertura-coverage',
+  )
+}
+for (const path of outputs) rmSync(path, { recursive: true, force: true })
 mkdirSync(raw, { recursive: true })
-run('pnpm', ['exec', 'vitest', 'run', '--coverage'], { ...process.env, NODE_V8_COVERAGE: raw })
+run('pnpm', ['exec', 'vitest', 'run', '--coverage'], {
+  ...process.env,
+  COVERAGE_APPLICATION: measureApplication ? '1' : '0',
+  NODE_V8_COVERAGE: raw,
+})
 run('pnpm', [
   'exec',
   'c8',
@@ -60,14 +76,57 @@ run('pnpm', [
   '--reporter',
   'json',
 ])
-reportTooling(readCoverage('coverage/unit/coverage-final.json'), readCoverage('coverage/native/coverage-final.json'))
-run('mise', [
-  'exec',
-  '--',
-  'uv',
-  'run',
-  '--script',
-  '--locked',
-  'scripts/check-coverage.py',
-  'coverage/tooling/cobertura-coverage.xml',
-])
+const unitFile = 'coverage/unit/coverage-final.json'
+const fromApplication = (file) => resolve(file).startsWith(resolve('src') + sep)
+const tooling = readCoverage(unitFile)
+tooling.filter((file) => !fromApplication(file))
+reportTooling(tooling, readCoverage('coverage/native/coverage-final.json'))
+
+function check(report) {
+  run('mise', [
+    'exec',
+    '--',
+    'uv',
+    'run',
+    '--script',
+    '--locked',
+    'scripts/check-coverage.py',
+    `coverage/${report}/cobertura-coverage.xml`,
+  ])
+}
+
+check('tooling')
+if (measureApplication) {
+  const unit = readCoverage(unitFile)
+  unit.filter(fromApplication)
+  const unitApplication = 'coverage/unit/application.json'
+  writeFileSync(unitApplication, JSON.stringify(unit))
+
+  // Keep ordinary Playwright on the uninstrumented production build.
+  mkdirSync('coverage/istanbul', { recursive: true })
+  run('pnpm', ['exec', 'playwright', 'test'], {
+    ...process.env,
+    COVERAGE_BUILD: '1',
+    E2E_RUN_DIR: 'coverage/browser-build',
+  })
+  const browserReports = await browserCoverageReports('coverage/istanbul')
+  const application = await mergeApplicationCoverage(unitApplication, browserReports)
+  mkdirSync('coverage/merged', { recursive: true })
+  writeFileSync('coverage/merged/coverage.json', JSON.stringify(application))
+  run('pnpm', [
+    'exec',
+    'nyc',
+    'report',
+    '--temp-dir',
+    'coverage/merged',
+    '--report-dir',
+    'coverage/app',
+    '--reporter',
+    'text',
+    '--reporter',
+    'html',
+    '--reporter',
+    'cobertura',
+  ])
+  check('app')
+}

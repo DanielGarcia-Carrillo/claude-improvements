@@ -30,11 +30,12 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, relative, resolve } from 'node:path'
+import { basename, dirname, join, relative, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 
 import type { Stack, Step } from '../scripts/compose.ts'
@@ -87,6 +88,7 @@ const PINNED: Record<
 class CheckError extends Error {}
 
 const isGitHub = process.env['GITHUB_ACTIONS'] === 'true'
+const nestedWebRoutes = process.env['SCAFFOLD_WEB_NESTED_ROUTES'] === '1'
 
 /** Every file under `dir`, relative to it. */
 function filesUnder(dir: string, folder = ''): string[] {
@@ -167,6 +169,43 @@ function scaffold(stack: Stack, target: string, scratch: string, isRefresh: bool
   if (existsSync(join(pins, lockfile))) copyFileSync(join(pins, lockfile), join(target, lockfile))
 }
 
+/**
+ * Run the generated project's real Playwright navigation in a non-default
+ * router layout. The coverage-mode test requires a hit in the lazy About chunk.
+ */
+function nestWebRoutes(target: string) {
+  const site = join(target, 'src/pages/site')
+  mkdirSync(site, { recursive: true })
+  renameSync(join(target, 'src/routes'), join(site, 'routes'))
+  renameSync(join(target, 'src/routeTree.gen.ts'), join(site, 'routeTree.gen.ts'))
+
+  for (const name of readdirSync(join(site, 'routes'))) {
+    const file = join(site, 'routes', name)
+    writeFileSync(file, readFileSync(file, 'utf8').replaceAll("from '../", "from '../../../"))
+  }
+  const main = join(target, 'src/main.tsx')
+  writeFileSync(main, readFileSync(main, 'utf8').replace('./routeTree.gen.ts', './pages/site/routeTree.gen.ts'))
+  const vite = join(target, 'vite.config.ts')
+  writeFileSync(
+    vite,
+    readFileSync(vite, 'utf8').replace(
+      'autoCodeSplitting: true',
+      "autoCodeSplitting: true, routesDirectory: './src/pages/site/routes', generatedRouteTree: './src/pages/site/routeTree.gen.ts'",
+    ),
+  )
+}
+
+function checkNestedWebCoverage(target: string) {
+  const snapshots = readdirSync(join(target, 'coverage/istanbul'))
+  const reports = ['unit/coverage-final.json', 'merged/coverage.json', ...snapshots.map((file) => `istanbul/${file}`)]
+  for (const report of reports) {
+    const coverage: Record<string, unknown> = JSON.parse(readFileSync(join(target, 'coverage', report), 'utf8'))
+    if (Object.keys(coverage).some((file) => basename(file) === 'routeTree.gen.ts'))
+      throw new CheckError(`Generated router tree leaked into coverage/${report}.`)
+  }
+  process.stdout.write('\n✓ web: nested lazy route covered; generated tree excluded from unit and browser reports.\n')
+}
+
 /** Writes the lockfile and the manifests it was resolved from back to baselines/scaffold-check/<stack>/. */
 function writePins(stack: Stack, target: string) {
   const pins = join(PINS, stack)
@@ -184,7 +223,11 @@ function check(stack: Stack, options: { target: string; phase: Phase; isRefresh:
   try {
     const env = stepEnv(scratch)
     const steps = stepsFor(stack, isRefresh)
-    if (phase === 'all' || phase === 'scaffold') scaffold(stack, target, scratch, isRefresh)
+    const useNestedRoutes = stack === 'web' && nestedWebRoutes
+    if (phase === 'all' || phase === 'scaffold') {
+      scaffold(stack, target, scratch, isRefresh)
+      if (useNestedRoutes) nestWebRoutes(target)
+    }
     if (phase === 'all' || phase === 'install') {
       runSteps(stack, steps.install, target, env)
       if (isRefresh) writePins(stack, target)
@@ -195,6 +238,7 @@ function check(stack: Stack, options: { target: string; phase: Phase; isRefresh:
         const probe = join(import.meta.dirname, 'rust-manifests.sh')
         runSteps(stack, [['mise', 'exec', '--', 'bash', probe, join(scratch, 'fixtures')]], target, env)
       }
+      if (useNestedRoutes) checkNestedWebCoverage(target)
     }
   } finally {
     rmSync(scratch, { recursive: true, force: true })

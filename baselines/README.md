@@ -66,7 +66,9 @@ answers into a temporary folder, puts in the stack's pinned lockfile from
 verify: `pnpm verify` with its end-to-end tests, or `just verify`. Name stacks
 to run only those (`mise run scaffold:verify python`); `--keep` keeps the
 project. The `scaffold` workflow runs it on every pull request that isn't a
-draft and on main, one job per stack.
+draft and on main, one job per stack. Its web job uses a nested router layout
+to test lazy-route coverage and generated-tree exclusion.
+Run the same layout locally with `SCAFFOLD_WEB_NESTED_ROUTES=1 mise run scaffold:verify web`.
 
 - **What it guarantees.** With the versions pinned, a red run means the
   change under test broke a template, the mod, or how they fit together. A
