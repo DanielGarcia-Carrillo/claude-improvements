@@ -157,16 +157,19 @@ export function reviewState(pr, ctx) {
     for (const v of parseVerdicts(c.body)) prVerdicts.push({ ...v, source: 'pr', at: c.at || null })
   const linearVerdicts = []
   for (const link of pr.links || [])
-    for (const body of ctx.issues?.get(link)?.comments || [])
-      for (const v of parseVerdicts(body)) linearVerdicts.push({ ...v, source: 'issue' })
+    for (const c of ctx.issues?.get(link)?.comments || []) {
+      // A plain string is a comment body without a time (older snapshots and tests).
+      const { body, at = null } = typeof c === 'string' ? { body: c } : c
+      for (const v of parseVerdicts(body)) linearVerdicts.push({ ...v, source: 'issue', at })
+    }
 
   // A Linear issue can cover several PRs, so its verdicts count only when they name this head.
   // A marker's full head sha is preferred over the short one on the verdict line.
   const atHead = [...prVerdicts, ...linearVerdicts].filter((v) => shaMatches(v.head || v.sha, head))
   const verdictAtHead = atHead.some((v) => v.verdict === 'CLEAN') ? 'CLEAN' : atHead.length ? 'FINDINGS' : null
   // The details shown come from the newest marker on a verdict that agrees with verdictAtHead.
-  // PR comments and reviews carry their posting time; Linear comments don't, so they rank first
-  // and any timed PR-side marker wins over them.
+  // PR comments, reviews and Linear comments all carry their posting time; one without a time
+  // ranks oldest.
   const marked = atHead
     .filter((v) => v.verdict === verdictAtHead && v.head)
     .toSorted((a, b) => String(a.at || '').localeCompare(String(b.at || '')))

@@ -48,7 +48,7 @@ const DETAIL = `identifier title url priority state { name type }
   children(first: 25) { nodes { identifier } }
   relations(first: 25) { nodes { type relatedIssue { identifier } } }
   attachments(first: 10) { nodes { url } }
-  comments(first: 50) { nodes { body } }`
+  comments(first: 50) { nodes { body createdAt } }`
 
 const toIssue = (n) => ({
   kind: 'linear',
@@ -72,7 +72,7 @@ const toIssue = (n) => ({
   relations: (n.relations?.nodes || [])
     .map((r) => ({ type: r.type, id: r.relatedIssue?.identifier }))
     .filter((r) => r.id),
-  comments: (n.comments?.nodes || []).map((c) => c.body || ''),
+  comments: (n.comments?.nodes || []).map((c) => ({ body: c.body || '', at: c.createdAt || null })),
 })
 
 // Open issues of the teams (for priorities and attachment URLs), then full detail (relations,

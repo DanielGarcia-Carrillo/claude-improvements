@@ -337,3 +337,12 @@ test('verdict detail comes from the newest marker by posting time, across commen
   })
   assert.deepEqual(classifyPr(p, ctx()).review.verdictDetail.waitingOn, [])
 })
+
+test('a newer Linear marker wins over an older PR-side one', () => {
+  const BASE = '0123456789abcdef0123456789abcdef01234567'
+  const body = (wait) =>
+    `**Verify ${HEAD.slice(0, 8)}: CLEAN** · v\n<!-- verify:v1 verdict=CLEAN head=${HEAD} base=${BASE} blocking=0 nonblocking=0 outstanding=0 scope=full reviewer=codex session=- waiting_on=${wait} -->`
+  const issues = new Map([['ABC-1', { priority: 2, comments: [{ body: body('none'), at: '2026-12-10T13:00:00Z' }] }]])
+  const p = pr({ links: ['ABC-1'], comments: [{ login: 'agent-bot', body: body('ci'), at: '2026-12-10T11:00:00Z' }] })
+  assert.deepEqual(classifyPr(p, ctx({ issues })).review.verdictDetail.waitingOn, [])
+})

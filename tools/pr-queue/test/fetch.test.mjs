@@ -361,7 +361,9 @@ test('fetchLinear pages open issues and lets detail records win', async () => {
               { type: 'related', relatedIssue: null },
             ],
           },
-          comments: { nodes: [{ body: '**Verify abc1234: CLEAN**' }, { body: null }] },
+          comments: {
+            nodes: [{ body: '**Verify abc1234: CLEAN**', createdAt: '2026-12-02T01:00:00Z' }, { body: null }],
+          },
           project: { name: 'Proj' },
           projectMilestone: { name: 'M1', targetDate: null, sortOrder: 3 },
         }),
@@ -375,7 +377,10 @@ test('fetchLinear pages open issues and lets detail records win', async () => {
   assert.equal(one.parent, 'ABC-9')
   assert.deepEqual(one.children, ['ABC-4'])
   assert.deepEqual(one.relations, [{ type: 'blocks', id: 'ABC-2' }])
-  assert.deepEqual(one.comments, ['**Verify abc1234: CLEAN**', ''])
+  assert.deepEqual(one.comments, [
+    { body: '**Verify abc1234: CLEAN**', at: '2026-12-02T01:00:00Z' },
+    { body: '', at: null },
+  ])
   assert.deepEqual(one.milestone, { name: 'M1', targetDate: null, sortOrder: 3 })
   assert.equal(out.get('ABC-2').priority, 0)
   assert.equal(out.get('ABC-2').milestone, null)
