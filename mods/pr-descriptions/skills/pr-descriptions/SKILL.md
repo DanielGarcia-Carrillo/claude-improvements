@@ -31,7 +31,7 @@ Keep it short: this applies to every description, not only long ones. Aim for so
 8. **Issue links.** For GitHub issues, `Refs #n` or `Part of #n` plus one line on what this PR contributes. For Linear-tracked work, a `Linear: ABC-13, ABC-15` line with the issue URLs and one line per issue on what landed. A follow-up to another PR names it plainly ("Follow-up to #73"). Never put a closing word (close, fix, resolve or complete, in any form) in front of an issue number, issue URL or Linear key, in the title, body or commits, even for a complete fix: GitHub and Linear both act on it. "Fix" as an ordinary verb elsewhere is fine.
 9. **Attribution.** End the text you write with the line for the agent that wrote it: `🤖 Generated with [Claude Code](https://claude.com/claude-code)` or `🤖 Generated with [Codex](https://openai.com/codex)`. The only exception is a PR handled with `upstream-pr`.
 
-Use `##` headings only when there are two or more later sections. Write American English in short, plain sentences, with one term per concept and no idioms, decoration or emoji beyond the attribution line. Keep a diagram only if it shows something the text doesn't, and make sure it agrees with the text. Put GitHub handles in backticks: a bare @mention notifies, and notifies again if the text becomes a commit. Pass the body from a file: `gh pr create --draft --body-file <file>` for a new PR (agents open drafts), or `gh pr edit <n> --body-file <file>`.
+Use `##` headings only when there are two or more later sections. Write American English in short, plain sentences, with one term per concept and no idioms, decoration or emoji beyond the attribution line. Keep a diagram only if it shows something the text doesn't, and make sure it agrees with the text. Put GitHub handles in backticks: a bare @mention notifies, and notifies again if the text becomes a commit. Pass the body from a file: `gh pr create --body-file <file>` for a new PR, with `--draft` when the repository's rules call for one (Daniel's shared PR guide sets when), or `gh pr edit <n> --body-file <file>`. With Graphite, open the PR with `gt submit --no-edit`, then set the body with `gh pr edit`.
 
 ## Review evidence
 
@@ -39,7 +39,7 @@ An independent reviewer posts their own record on the PR against the full head S
 
 ## Draft PRs
 
-Say what state the draft is in and what is missing before it is ready. Base that on the readiness routes in the shared PR guide, not on a guess. The agent that marks the PR ready removes the note in the same step, or asks the PR's owner to.
+Open a PR as a draft only when it isn't ready for review yet, or when the repository's rules ask for drafts. In a draft, say what state it is in and what is missing before it is ready. Base that on the readiness routes in the shared PR guide, not on a guess. The agent that marks the PR ready removes the note in the same step, or asks the PR's owner to.
 
 ## Updating after the PR changes
 
