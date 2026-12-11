@@ -53,9 +53,18 @@ const norm = (login) => (login || "").replace(/\[bot\]$/i, "").toLowerCase();
 // ---------- small helpers ----------
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ensureDir = (d) => fs.mkdirSync(d, { recursive: true, mode: 0o700 });
+// What the unit tests (../../tests/pr-watch.test.mjs) replace: GitHub, a wait's sleep, its
+// output, exiting, and starting the daemon. Commands and the daemon use only these.
+export const io = {
+  gh: (args, input) => runGh(args, input),
+  sleep,
+  write: (text) => writeOut(text),
+  exit: (code) => process.exit(code),
+  ensureDaemon: () => ensureDaemon(),
+};
 function die(msg, code = 2) {
   console.error(msg);
-  process.exit(code);
+  return io.exit(code);
 }
 function readJson(file, fallback) {
   try {
@@ -140,21 +149,31 @@ function createExclusive(file, content) {
     fs.rmSync(tmp, { force: true });
   }
 }
-// Remove a lock judged stale, but only if it still holds the pid that was judged; a lock
-// someone created in between is put back.
-function removeStale(file, pid) {
-  const aside = `${file}.stale-${process.pid}-${Math.random().toString(36).slice(2)}`;
+const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+// A reclaim lock that is older than this was left by a process killed while reclaiming
+// (reclaiming takes microseconds, and signal handlers can't interrupt it).
+const RECLAIM_ABANDONED = 30_000;
+// Remove `file` if its holder isn't a live `sub` process. Reclaims are serialized through a
+// second lock, and the holder is checked again inside it, so a reclaimer that judged an old
+// lock stale can't remove the lock a live process took in the meantime. Only a holder
+// releasing its own lock, or a reclaim, removes a lock; nothing moves one aside.
+function removeStale(file, sub) {
+  const mutex = `${file}.reclaim`;
+  for (let i = 0; !createExclusive(mutex, lockContent()); i++) {
+    const at = mtime(mutex);
+    if (!at) continue; // released since the create failed: try to take it again
+    if (Date.now() - at > RECLAIM_ABANDONED) {
+      fs.rmSync(mutex, { force: true });
+      continue;
+    }
+    if (i >= 20) return; // another process is reclaiming; the caller looks again
+    pause(50);
+  }
   try {
-    fs.renameSync(file, aside);
-  } catch {
-    return;
+    if (!validHolder(readLock(file), sub)) fs.rmSync(file, { force: true });
+  } finally {
+    fs.rmSync(mutex, { force: true });
   }
-  if (readLock(aside).pid !== pid) {
-    try {
-      fs.linkSync(aside, file);
-    } catch {}
-  }
-  fs.rmSync(aside, { force: true });
 }
 function readText(file) {
   try {
@@ -338,8 +357,12 @@ function loadSubs() {
     const dir = path.join(SUBS, subscriber);
     for (const f of fs.readdirSync(dir)) {
       if (!f.endsWith(".json")) continue;
-      const s = readJson(path.join(dir, f), null);
-      if (s && (s.kind === "pr" || s.kind === "repo")) out.push({ ...s, subscriber, file: path.join(dir, f) });
+      const raw = readText(path.join(dir, f));
+      let s = null;
+      try {
+        s = JSON.parse(raw);
+      } catch {}
+      if (s && (s.kind === "pr" || s.kind === "repo")) out.push({ ...s, subscriber, file: path.join(dir, f), raw });
     }
   }
   return out;
@@ -377,11 +400,10 @@ const pendingFiles = (subscriber) => {
   return fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith(".json")) : [];
 };
 
-// Claim inbox files by renaming them first, so two readers can't both take one, and delete
-// them only after the events were written out. Claims left by a reader that died are retried.
-function claimInbox(subscriber) {
+// Put back inbox files that a reader claimed and then died before printing them.
+function recoverClaims(subscriber) {
   const dir = path.join(INBOX, subscriber);
-  if (!fs.existsSync(dir)) return { events: [], files: [] };
+  if (!fs.existsSync(dir)) return;
   for (const f of fs.readdirSync(dir)) {
     const m = f.match(/^(.*\.json)\.claimed-(\d+)$/);
     if (m && !alive(Number(m[2]))) {
@@ -390,9 +412,19 @@ function claimInbox(subscriber) {
       } catch {}
     }
   }
+}
+
+// Claim inbox files by renaming them first, so two readers can't both take one, and delete
+// them only after the events were written out. Claims left by a reader that died are retried.
+// Files are named for the time they were delivered; ones delivered after `until` stay queued.
+function claimInbox(subscriber, until = Infinity) {
+  const dir = path.join(INBOX, subscriber);
+  if (!fs.existsSync(dir)) return { events: [], files: [] };
+  recoverClaims(subscriber);
   const events = [];
   const files = [];
   for (const f of pendingFiles(subscriber).sort()) {
+    if (Number(f.split("-")[0]) > until) continue;
     const claimed = path.join(dir, `${f}.claimed-${process.pid}`);
     try {
       fs.renameSync(path.join(dir, f), claimed);
@@ -417,7 +449,7 @@ function printEvents(events, flags, extra = {}, text = "") {
   const out = flags.json
     ? `${JSON.stringify({ note: NOTE, events, ...extra })}\n`
     : `${events.length ? `${events.map(formatEvent).join("\n")}\n(${NOTE})\n` : ""}${text ? `${text}\n` : ""}`;
-  writeOut(out); // synchronous, so the events are out before the inbox files go
+  io.write(out); // synchronous, so the events are out before the inbox files go
 }
 function writeOut(text) {
   const buf = Buffer.from(text);
@@ -431,7 +463,8 @@ function writeOut(text) {
 }
 
 // ---------- GitHub ----------
-function gh(args, input) {
+const gh = (args, input) => io.gh(args, input);
+function runGh(args, input) {
   if (!fs.existsSync(GH)) throw new Error(`${GH} is missing; pr-watch only reads GitHub as the dgc-agent app`);
   const env = { ...process.env, AGENT_GITHUB_APP: "dgc-agent" };
   try {
@@ -488,12 +521,28 @@ function fetchPrs(prs, onBatch) {
   return out;
 }
 
-function openPrsByRepo(owner, repo) {
-  const { data, errors = [] } = graphql(
-    `{ repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(repo)}) { pullRequests(states: OPEN, first: 100, orderBy: {field: UPDATED_AT, direction: DESC}) { nodes { number author { login } } } } }`,
-  );
-  if (!data.repository) throw new Error(oneLine(errors.map((e) => e.message).join("; ") || "repository not found", 200));
-  return data.repository.pullRequests?.nodes ?? [];
+// Every open PR of a repository, a page of 100 at a time, so an author's PR that hasn't been
+// updated for a while is found too. Stops after REPO_PAGES pages and logs it.
+const REPO_PAGES = 50;
+function openPrsByRepo(owner, repo, onPage) {
+  const nodes = [];
+  let after = null;
+  for (let page = 0; page < REPO_PAGES; page++) {
+    const cursor = after ? `, after: ${JSON.stringify(after)}` : "";
+    const { data, errors = [] } = graphql(
+      `{ repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(repo)}) { pullRequests(states: OPEN, first: 100${cursor}, orderBy: {field: UPDATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number author { login } } } } }`,
+    );
+    if (!data.repository)
+      // GitHub answered, about this repository: not an outage.
+      throw Object.assign(new Error(oneLine(errors.map((e) => e.message).join("; ") || "repository not found", 200)), { repoLevel: true });
+    const prs = data.repository.pullRequests;
+    nodes.push(...(prs?.nodes ?? []));
+    if (!prs?.pageInfo?.hasNextPage || !prs.pageInfo.endCursor) return nodes;
+    after = prs.pageInfo.endCursor;
+    onPage?.();
+  }
+  log(`${owner}/${repo} has more than ${REPO_PAGES * 100} open PRs; only the ${REPO_PAGES * 100} most recently updated are watched`);
+  return nodes;
 }
 
 // ---------- reading one PR ----------
@@ -503,10 +552,13 @@ const wfKey = (w) => w.workflow?.databaseId ?? w.workflow?.name;
 function ciStatus(pr, now = Date.now()) {
   const readyAt = pr.timelineItems?.nodes?.[0]?.createdAt || "";
   const rollup = pr.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts;
+  // Only the first 100 contexts are read. Any result from them could be wrong (a failed older
+  // run among them may hide a newer pass on the next page), so the rollup reads as pending.
+  if (rollup?.pageInfo?.hasNextPage) return { status: "pending", failing: [], incomplete: true };
   const contexts = rollup?.nodes ?? [];
   const runs = contexts.filter((c) => c.__typename === "CheckRun");
   // Only the newest run of each workflow counts: an older run (from the PR's draft phase,
-  // or one that was re-run or cancelled by a concurrency group) no longer describes the head.
+  // or one that was re-run or canceled by a concurrency group) no longer describes the head.
   const newestRun = new Map();
   for (const c of runs) {
     const w = c.checkSuite?.workflowRun;
@@ -537,8 +589,6 @@ function ciStatus(pr, now = Date.now()) {
   if (!all.length) return { status: "none", failing: [] };
   if (all.some((c) => !c.done)) return { status: "pending", failing: [] };
   const failing = all.filter((c) => c.bad).map((c) => c.name);
-  // Only the first 100 contexts are read: a failure among them is final, but a pass isn't.
-  if (!failing.length && rollup?.pageInfo?.hasNextPage) return { status: "pending", failing };
   return { status: failing.length ? "failure" : "success", failing };
 }
 
@@ -577,6 +627,30 @@ function itemEvent(base, it) {
   return { ...base, type, actor: it.login, outsider, text: oneLine(`${it.prefix ?? ""}${it.body ?? ""}`), url: it.url, at: it.at };
 }
 
+const prCi = (pr) => (pr.isDraft ? { status: "draft", failing: [] } : ciStatus(pr));
+
+// What a PR's CI, merge and open state changed since `st` (head, ciLast, mergeable, state),
+// either the daemon's last complete read or what `add` saw.
+function stateChanges(st, pr, name, ci = prCi(pr)) {
+  const base = { pr: name, title: oneLine(pr.title, 80) };
+  const stateEvents = [];
+  const now = new Date().toISOString();
+  const ciLast = st.head === pr.headRefOid ? st.ciLast : null;
+  if ((ci.status === "success" || ci.status === "failure") && ciLast !== ci.status)
+    stateEvents.push({
+      ...base,
+      type: ci.status === "success" ? "ci_passed" : "ci_failed",
+      text: ci.failing.length ? `failing: ${ci.failing.map((n) => oneLine(n, 80)).join(", ")}` : `at ${pr.headRefOid.slice(0, 8)}`,
+      url: `${pr.url}/checks`,
+      at: now,
+    });
+  if (pr.mergeable === "CONFLICTING" && st.mergeable !== "CONFLICTING")
+    stateEvents.push({ ...base, type: "conflict", text: "merge conflict with the base branch", url: pr.url, at: now });
+  if (pr.state !== "OPEN" && st.state === "OPEN")
+    stateEvents.push({ ...base, type: pr.state === "MERGED" ? "merged" : "closed", url: pr.url, at: now });
+  return stateEvents;
+}
+
 // Compare a PR with what was seen last time. Item events go to subscribers who subscribed
 // before the item appeared; state events go to all of them, except on a first observation,
 // which only records the baseline.
@@ -590,36 +664,25 @@ function diffPr(prev, pr, name, ignored, firstState) {
     seen.add(it.id);
     if (relevant(it, ignored)) itemEvents.push(itemEvent(base, it));
   }
-  const stateEvents = [];
-  const now = new Date().toISOString();
-  const ciLast = st.head === pr.headRefOid ? st.ciLast : null;
-  const ci = pr.isDraft ? { status: "draft", failing: [] } : ciStatus(pr);
-  if (!firstState && (ci.status === "success" || ci.status === "failure") && ciLast !== ci.status)
-    stateEvents.push({
-      ...base,
-      type: ci.status === "success" ? "ci_passed" : "ci_failed",
-      text: ci.failing.length ? `failing: ${ci.failing.map((n) => oneLine(n, 80)).join(", ")}` : `at ${pr.headRefOid.slice(0, 8)}`,
-      url: `${pr.url}/checks`,
-      at: now,
-    });
-  if (!firstState && pr.mergeable === "CONFLICTING" && st.mergeable !== "CONFLICTING")
-    stateEvents.push({ ...base, type: "conflict", text: "merge conflict with the base branch", url: pr.url, at: now });
-  if (!firstState && pr.state !== "OPEN" && st.state === "OPEN")
-    stateEvents.push({ ...base, type: pr.state === "MERGED" ? "merged" : "closed", url: pr.url, at: now });
+  const ci = prCi(pr);
+  const stateEvents = firstState ? [] : stateChanges(st, pr, name, ci);
   const next = {
     owner: st.owner,
     repo: st.repo,
     number: st.number,
     seen: [...seen].slice(-5000),
     head: pr.headRefOid,
-    ciLast: ci.status,
+    // An incomplete rollup keeps the last complete result for this head, so the next complete
+    // read is compared with that and doesn't repeat it.
+    // A first observation starts over, so it doesn't revive a result from before.
+    ciLast: ci.incomplete ? (!firstState && st.head === pr.headRefOid ? st.ciLast : "pending") : ci.status,
     mergeable: pr.mergeable === "UNKNOWN" ? st.mergeable : pr.mergeable,
     state: pr.state,
     author: pr.author?.login,
     viaRepo: st.viaRepo,
     lastSeenAt: Date.now(),
   };
-  return { itemEvents, stateEvents, next };
+  return { itemEvents, stateEvents, next, ci };
 }
 
 // ---------- the daemon ----------
@@ -631,6 +694,19 @@ function interestedSubs(subs, p, author) {
         sameRepo(s, p) &&
         (!s.authors?.length || s.authors.map(norm).includes(norm(author)))),
   );
+}
+
+// Remove the PR subscriptions to `p` that were in `subs` (loaded before GitHub was read) and
+// haven't changed since: one re-added meanwhile (`add` writes a new addedAt) was checked
+// against a newer read than this poll's. Returns the subscribers whose subscription ended.
+function endSubs(subs, p) {
+  const ended = new Set();
+  for (const s of subs) {
+    if (s.kind !== "pr" || prKey(s) !== prKey(p) || readText(s.file) !== s.raw) continue;
+    fs.rmSync(s.file, { force: true });
+    ended.add(s.subscriber);
+  }
+  return ended;
 }
 
 class LostLock extends Error {}
@@ -648,19 +724,14 @@ function pollOnce(state, onBatch) {
   let delivered = 0;
   const errors = [];
   state.repoErrors ||= {};
+  for (const k of Object.keys(state.repoErrors)) if (!repos.has(k)) delete state.repoErrors[k];
+  const failedListings = [];
   for (const r of repos.values()) {
     let open;
     try {
-      open = openPrsByRepo(r.owner, r.repo);
+      open = openPrsByRepo(r.owner, r.repo, onBatch);
     } catch (e) {
-      // Tell the repo's subscribers after 3, 10 and 30 failed listings in a row, then every 30.
-      // Its PRs found earlier are still polled below.
-      const name = `${r.owner}/${r.repo}`;
-      errors.push(`${name}: ${e.message}`);
-      const n = (state.repoErrors[repoKey(r)] = (state.repoErrors[repoKey(r)] || 0) + 1);
-      if (n === 3 || n === 10 || n % 30 === 0)
-        for (const who of new Set(subs.filter((s) => s.kind === "repo" && repoKey(s) === repoKey(r)).map((s) => s.subscriber)))
-          delivered += deliver(who, [{ pr: name, type: "watcher_error", text: `listing this repo's open PRs failed ${n} times in a row: ${e.message}`, at: new Date().toISOString() }]);
+      failedListings.push([r, e]);
       continue;
     } finally {
       // Each listing can take up to gh's 90-second timeout; beat so waits don't think the daemon hung.
@@ -671,13 +742,30 @@ function pollOnce(state, onBatch) {
       const p = { owner: r.owner, repo: r.repo, number: n.number };
       if (!interestedSubs(subs, p, n.author?.login).some((s) => s.kind === "repo")) continue;
       targets.set(prKey(p), p);
-      state.prs[prKey(p)] = { ...p, ...(state.prs[prKey(p)] || {}), viaRepo: true };
+      // The listing's author routes this PR's error notices to author-filtered subscribers
+      // before a read of the PR itself has succeeded.
+      const known = state.prs[prKey(p)] || {};
+      state.prs[prKey(p)] = { ...p, ...known, viaRepo: true, author: n.author?.login ?? known.author };
     }
   }
   // Keep following PRs found through a repo subscription until their merge or close is seen,
   // including ones whose first read hasn't succeeded yet (no state), while the repo can't be listed.
   for (const [key, st] of Object.entries(state.prs))
     if (st.viaRepo && (st.state === "OPEN" || !st.state) && !st.untracked && repos.has(repoKey(st))) targets.set(key, { owner: st.owner, repo: st.repo, number: st.number });
+  // With nothing else to read, every listing failing to reach GitHub is an outage: fail the
+  // poll, so the daemon backs off and tells every session, as when PR reads fail.
+  if (failedListings.length && failedListings.length === repos.size && !targets.size && failedListings.every(([, e]) => !e.repoLevel))
+    throw new Error(`listing open PRs failed for every repository: ${failedListings[0][1].message}`);
+  for (const [r, e] of failedListings) {
+    // Tell the repo's subscribers after 3, 10 and 30 failed listings in a row, then every 30.
+    // Its PRs found earlier are still polled below.
+    const name = `${r.owner}/${r.repo}`;
+    errors.push(`${name}: ${e.message}`);
+    const n = (state.repoErrors[repoKey(r)] = (state.repoErrors[repoKey(r)] || 0) + 1);
+    if (n === 3 || n === 10 || n % 30 === 0)
+      for (const who of new Set(subs.filter((s) => s.kind === "repo" && repoKey(s) === repoKey(r)).map((s) => s.subscriber)))
+        delivered += deliver(who, [{ pr: name, type: "watcher_error", text: `listing this repo's open PRs failed ${n} times in a row: ${e.message}`, at: new Date().toISOString() }]);
+  }
   // PRs nobody follows any more keep their seen ids for a while, so a re-subscription or a
   // reopened PR doesn't replay old comments; their CI/merge state starts over, though.
   for (const [key, st] of Object.entries(state.prs)) {
@@ -687,12 +775,18 @@ function pollOnce(state, onBatch) {
   }
 
   const details = fetchPrs([...targets.values()], onBatch);
+  // Route events by the subscriptions as they are after the reads: a session that subscribed
+  // while GitHub was being read still gets what the reads found, before its ids count as seen.
+  // Only subscriptions that existed before the reads, and are unchanged, are ended below.
+  const routing = loadSubs();
+  const subId = (s) => `${s.file}\0${s.raw}`;
+  const before = new Set(subs.map(subId));
   for (const [key, p] of targets) {
     guard();
     const res = details.get(key);
     const name = prName(p);
     const prev = state.prs[key];
-    const subsFor = interestedSubs(subs, p, res.pr?.author?.login ?? prev?.author);
+    const subsFor = interestedSubs(routing, p, res.pr?.author?.login ?? prev?.author);
     const bySubscriber = new Map();
     for (const s of subsFor) bySubscriber.set(s.subscriber, [...(bySubscriber.get(s.subscriber) || []), s]);
     // A PR that keeps failing to load would otherwise go quiet: tell its subscribers after
@@ -711,41 +805,74 @@ function pollOnce(state, onBatch) {
       continue;
     }
     if (res.missing) {
-      for (const [who, list] of bySubscriber) {
-        const own = list.filter((x) => x.kind === "pr");
-        if (!own.length) continue;
+      for (const who of endSubs(subs, p))
         delivered += deliver(who, [{ pr: name, type: "unavailable", text: "the PR can't be found (deleted, or no access)", at: new Date().toISOString() }]);
-        for (const s of own) fs.rmSync(s.file, { force: true });
-      }
       delete state.prs[key];
       continue;
     }
     const pr = res.pr;
     const firstState = !prev?.state || Boolean(prev.untracked);
     const diff = diffPr(prev?.state ? prev : { ...prev, seen: prev?.seen || [] }, pr, name, ignored, firstState);
-    const { itemEvents, next } = diff;
+    const { itemEvents, next, ci } = diff;
     let { stateEvents } = diff;
     Object.assign(next, { owner: p.owner, repo: p.repo, number: p.number, viaRepo: prev?.viaRepo });
     if (res.partial) {
       errors.push(`${name}: ${res.partial}`);
       reportStreak(res.partial);
       stateEvents = [];
-      if (prev?.state) Object.assign(next, { head: prev.head, ciLast: prev.ciLast, mergeable: prev.mergeable, state: prev.state });
+      // CI and merge state may be missing: keep the last complete read's. Before the first
+      // complete read, keep none, so that read is still treated as the first observation.
+      const keep = firstState ? {} : prev;
+      Object.assign(next, { head: keep.head, ciLast: keep.ciLast, mergeable: keep.mergeable, state: keep.state });
       next.errorStreak = state.prs[key].errorStreak;
     }
     if ((pr.reviewThreads?.totalCount ?? 0) > 100 && !prev?.warnedThreads) {
       log(`${name} has ${pr.reviewThreads.totalCount} review threads; replies in all but the newest 100 aren't seen`);
       next.warnedThreads = true;
     } else next.warnedThreads = prev?.warnedThreads;
+    if (ci.incomplete && !prev?.warnedChecks) {
+      log(`${name} has more than 100 check contexts at its head; its CI reads as pending`);
+      next.warnedChecks = true;
+    } else next.warnedChecks = prev?.warnedChecks;
+    const complete = !res.partial;
+    // Subscriptions whose `add` baseline a complete read has already been compared with, and
+    // the CI part of baselines still waiting for a complete check rollup (more than 100 checks).
+    const compared = new Set(prev?.compared || []);
+    const pendingCi = prev?.pendingCi || {};
+    next.compared = [];
+    next.pendingCi = {};
     for (const [who, list] of bySubscriber) {
       const since = Math.min(...list.map((s) => Date.parse(s.since || 0))) - SINCE_SLACK;
-      const mine = [...itemEvents.filter((e) => Date.parse(e.at) >= since), ...stateEvents];
-      // A PR that merged or closed before the daemon first saw it still ends its subscription.
-      if (firstState && pr.state !== "OPEN" && list.some((s) => s.kind === "pr"))
-        mine.push({ pr: name, title: oneLine(pr.title, 80), type: pr.state === "MERGED" ? "merged" : "closed", url: pr.url, at: new Date().toISOString() });
+      const mine = itemEvents.filter((e) => Date.parse(e.at) >= since);
+      const own = list.find((s) => s.kind === "pr");
+      const id = own?.baseline ? `${who}/${own.addedAt}` : null;
+      // Subscribed while GitHub was being read: this read may be older than what `add`
+      // reported, so its state changes wait for the next poll, against the baseline.
+      const waits = id && !before.has(subId(own));
+      if (!waits && id && !compared.has(id)) {
+        // The first complete read since `add`: report what changed since what it reported
+        // (CI finishing in between, say), not since the daemon's own last read.
+        if (complete) {
+          mine.push(...stateChanges(own.baseline, pr, name, ci)); // no CI event while incomplete
+          next.compared.push(id);
+          if (ci.incomplete) next.pendingCi[id] = { head: own.baseline.head, ciLast: own.baseline.ciLast };
+        }
+      } else if (!waits) {
+        if (id) next.compared.push(id);
+        const ciBase = id && pendingCi[id];
+        if (ciBase) {
+          // Its CI is still compared with what `add` reported, once the rollup is complete.
+          mine.push(...stateEvents.filter((e) => !e.type.startsWith("ci_")));
+          if (complete && !ci.incomplete) mine.push(...stateChanges({ ...ciBase, mergeable: pr.mergeable, state: pr.state }, pr, name, ci));
+          else next.pendingCi[id] = ciBase;
+        } else mine.push(...stateEvents);
+        // A PR that merged or closed before the daemon first saw it still ends its subscription.
+        if (!id && own && firstState && complete && pr.state !== "OPEN")
+          mine.push({ pr: name, title: oneLine(pr.title, 80), type: pr.state === "MERGED" ? "merged" : "closed", url: pr.url, at: new Date().toISOString() });
+      }
       delivered += deliver(who, mine);
     }
-    if (pr.state !== "OPEN" && !res.partial) for (const s of subsFor.filter((x) => x.kind === "pr")) fs.rmSync(s.file, { force: true });
+    if (pr.state !== "OPEN" && complete) endSubs(subs, p);
     state.prs[key] = next;
   }
   return { prs: targets.size, delivered, errors };
@@ -773,7 +900,7 @@ async function acquireLock() {
       await sleep(3000);
       continue;
     }
-    removeStale(PID_FILE, h.pid);
+    removeStale(PID_FILE, "daemon");
   }
   log("an older daemon didn't exit; giving up");
   return false;
@@ -839,10 +966,12 @@ async function daemon() {
 }
 
 const STALE_BEAT = 5 * 60_000;
+// Compared with the script on disk, not this process's VERSION: a wait started before an
+// upgrade would otherwise take the new daemon for an old one and restart it again and again.
 function daemonHealthy() {
   const h = readLock(PID_FILE);
   const b = readJson(BEAT_FILE, {});
-  return b.pid === h.pid && b.version === VERSION && Date.now() - b.at < STALE_BEAT && validHolder(h, "daemon");
+  return b.pid === h.pid && b.version === String(mtime(SCRIPT)) && Date.now() - b.at < STALE_BEAT && validHolder(h, "daemon");
 }
 
 // Returns true when it started a daemon.
@@ -900,11 +1029,15 @@ function cmdAdd(flags) {
     console.log(`couldn't check the PRs now (${oneLine(e.message, 160)}); subscribing anyway`);
     for (const p of prs) details.set(prKey(p), { unchecked: true });
   }
+  // addedAt marks this write, so a poll that read the PR before it won't end it (endSubs).
+  const writeSub = (p, extra) => {
+    const file = path.join(dir, `${prKey(p)}.json`);
+    writeAtomic(file, JSON.stringify({ kind: "pr", ...p, since: readJson(file, {}).since || since, addedAt: new Date().toISOString(), ...extra }));
+  };
   for (const p of prs) {
     const res = details.get(prKey(p));
     if (res?.unchecked) {
-      const file = path.join(dir, `${prKey(p)}.json`);
-      writeAtomic(file, JSON.stringify({ kind: "pr", ...p, since: readJson(file, {}).since || since }));
+      writeSub(p, {});
       added.push(`${prName(p)} (not checked yet)`);
       continue;
     }
@@ -917,14 +1050,15 @@ function cmdAdd(flags) {
       console.log(`${prName(p)}: already ${pr.state.toLowerCase()}; not subscribed`);
       continue;
     }
-    const file = path.join(dir, `${prKey(p)}.json`);
-    writeAtomic(file, JSON.stringify({ kind: "pr", ...p, since: readJson(file, {}).since || since }));
-    const ci = pr.isDraft ? "draft" : `CI ${ciStatus(pr).status}`;
-    added.push(`${prName(p)} (now: ${ci}, ${pr.mergeable.toLowerCase()}, head ${pr.headRefOid.slice(0, 8)})`);
+    // What this session was told; the daemon's first read of the PR is compared with it. A
+    // partial read may lack CI or merge state, so it leaves the first read as the baseline.
+    const ci = prCi(pr);
+    writeSub(p, res.partial ? {} : { baseline: { head: pr.headRefOid, ciLast: ci.status, mergeable: pr.mergeable, state: pr.state } });
+    added.push(`${prName(p)} (now: ${pr.isDraft ? "draft" : `CI ${ci.status}`}, ${pr.mergeable.toLowerCase()}, head ${pr.headRefOid.slice(0, 8)})`);
   }
   touch(activityFile(me));
   writeAtomic(POKE_FILE, String(Date.now()));
-  ensureDaemon();
+  io.ensureDaemon();
   for (const a of added) console.log(`watching ${a} for ${me}`);
   if (added.length && !liveWaiter(me)) console.log("No wait is running for this session: start `pr-watch wait` in the background.");
 }
@@ -998,20 +1132,22 @@ function claimWaiter(me) {
     const h = readLock(lock);
     if (h.pid === process.pid) return true;
     if (validHolder(h, "wait")) return false;
-    removeStale(lock, h.pid);
+    removeStale(lock, "wait");
   }
   return false;
 }
 
 const hasSubs = (me) => loadSubs().some((s) => s.subscriber === me);
+const ENSURE_EVERY = testNum("PR_WATCH_ENSURE_SECONDS", 20) * 1000;
 
 async function cmdWait(flags) {
   noPositional(flags, "wait");
   const me = subscriberId(flags);
-  if (!claimWaiter(me)) {
+  const alreadyRunning = () => {
     const pid = readPid2(waiterLock(me));
     return printEvents([], flags, { alreadyRunning: pid }, `pr-watch: a wait for ${me} is already running (pid ${pid}); nothing to do`);
-  }
+  };
+  if (!claimWaiter(me)) return alreadyRunning();
   const lock = waiterLock(me);
   process.on("exit", () => {
     if (readPid2(lock) === process.pid) fs.rmSync(lock, { force: true });
@@ -1024,16 +1160,22 @@ async function cmdWait(flags) {
   for (;;) {
     // Stop when the session that started this wait is gone, before taking any events.
     if ((owner && !alive(owner)) || process.ppid === 1) return;
+    // Another wait may have taken the slot (a reclaim judged this one stale); then leave the
+    // events to it.
+    if (readPid2(lock) !== process.pid && !claimWaiter(me)) return alreadyRunning();
+    recoverClaims(me);
     if (!hasSubs(me) && !pendingFiles(me).length) {
       if (flags.json) printEvents([], flags, { noSubscriptions: true });
       die(`pr-watch: ${me} has no subscriptions; run \`pr-watch add\` first`, 3);
     }
     touch(activityFile(me));
-    if (Date.now() - lastEnsure > 20_000) {
-      ensureDaemon();
+    if (Date.now() - lastEnsure > ENSURE_EVERY) {
+      io.ensureDaemon();
       lastEnsure = Date.now();
     }
-    const { events, files } = claimInbox(me);
+    // A wait that resumes late (its process was suspended) takes only what came before its
+    // deadline, and leaves the rest for the next wait.
+    const { events, files } = claimInbox(me, deadline);
     if (events.length) {
       const left = hasSubs(me);
       printEvents(events, flags, left ? {} : { noSubscriptionsLeft: true }, left ? "" : `pr-watch: ${me} has no subscriptions left; don't start another wait.`);
@@ -1042,19 +1184,20 @@ async function cmdWait(flags) {
     }
     if (Date.now() > deadline)
       return printEvents([], flags, { timedOut: true }, `pr-watch: no events within ${flags.timeout}; run it again to keep waiting.`);
-    await sleep(Math.min(3000, deadline - Date.now()));
+    await io.sleep(Math.min(3000, deadline - Date.now()));
   }
 }
 
 function cmdInbox(flags) {
   noPositional(flags, "inbox");
   const me = subscriberId(flags);
+  recoverClaims(me);
   if (!hasSubs(me) && !pendingFiles(me).length) {
     if (flags.json) printEvents([], flags, { noSubscriptions: true });
     die(`pr-watch: ${me} has no subscriptions; run \`pr-watch add\` first`, 3);
   }
   touch(activityFile(me));
-  const started = ensureDaemon();
+  const started = io.ensureDaemon();
   const { events, files } = claimInbox(me);
   const note = events.length
     ? ""
@@ -1083,44 +1226,78 @@ const USAGE = `pr-watch: one shared GitHub PR watcher for all agent sessions (se
 Options: --as <name> names the subscriber (default: this session's id).
 Exit codes: 0 events, timeout or nothing to do; 2 usage error; 3 no subscriptions.`;
 
-const [cmd, ...rest] = process.argv.slice(2);
-if (!cmd || cmd === "help" || cmd === "--help" || cmd === "-h") {
-  console.log(USAGE);
-  process.exit(0);
-}
-const flags = parseArgs(rest);
-ensureDir(HOME);
-switch (cmd) {
-  case "add":
-    cmdAdd(flags);
-    break;
-  case "rm":
-    cmdRm(flags);
-    break;
-  case "ls":
-    cmdLs(flags);
-    break;
-  case "status":
-    noPositional(flags, "status");
-    cmdStatus();
-    break;
-  case "wait":
-    await cmdWait(flags);
-    break;
-  case "inbox":
-    cmdInbox(flags);
-    break;
-  case "stop": {
-    const pid = readPid();
-    const running = isOurs(pid, "daemon");
-    if (running) process.kill(pid, "SIGTERM");
-    console.log(running ? `stopped daemon ${pid}` : "daemon not running");
-    break;
-  }
-  case "daemon":
-    await daemon();
-    break;
-  default:
+async function main([cmd, ...rest]) {
+  if (!cmd || cmd === "help" || cmd === "--help" || cmd === "-h") {
     console.log(USAGE);
-    process.exit(2);
+    process.exit(0);
+  }
+  const flags = parseArgs(rest);
+  ensureDir(HOME);
+  await run(cmd, flags);
 }
+
+async function run(cmd, flags) {
+  switch (cmd) {
+    case "add":
+      cmdAdd(flags);
+      break;
+    case "rm":
+      cmdRm(flags);
+      break;
+    case "ls":
+      cmdLs(flags);
+      break;
+    case "status":
+      noPositional(flags, "status");
+      cmdStatus();
+      break;
+    case "wait":
+      await cmdWait(flags);
+      break;
+    case "inbox":
+      cmdInbox(flags);
+      break;
+    case "stop": {
+      const pid = readPid();
+      const running = isOurs(pid, "daemon");
+      if (running) process.kill(pid, "SIGTERM");
+      console.log(running ? `stopped daemon ${pid}` : "daemon not running");
+      break;
+    }
+    case "daemon":
+      await daemon();
+      break;
+    default:
+      console.log(USAGE);
+      process.exit(2);
+  }
+}
+
+export {
+  ciStatus,
+  claimInbox,
+  claimWaiter,
+  cmdAdd,
+  cmdInbox,
+  cmdWait,
+  daemonHealthy,
+  diffPr,
+  endSubs,
+  fetchPrs,
+  loadSubs,
+  openPrsByRepo,
+  pollOnce,
+  recoverClaims,
+  removeStale,
+  stateChanges,
+};
+
+// Run as a command, not when the unit tests import this file.
+const invoked = (() => {
+  try {
+    return fs.realpathSync(process.argv[1]) === SCRIPT;
+  } catch {
+    return false;
+  }
+})();
+if (invoked) await main(process.argv.slice(2));

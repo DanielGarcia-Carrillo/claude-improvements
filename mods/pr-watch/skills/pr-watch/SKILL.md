@@ -59,9 +59,11 @@ pr-watch inbox                        # print pending events without waiting (Co
 - **Exit codes:** 0 for events, a timeout, or "a wait is already running"; 2 for a usage error;
   3 when the session has no subscriptions. Don't re-arm after the output says no subscriptions
   remain.
-- **What you see:** a session gets comments made after it subscribed, and ones made up to two
-  minutes before (an allowance for clock skew). `add` prints each PR's current CI and merge
-  state, so read the PR once when you subscribe.
+- **What you see:** a session gets comments made after it subscribed. Ones made up to two
+  minutes before can come too (an allowance for clock skew), but not if pr-watch already read
+  them for another session. `add` prints the current CI and merge state of each PR it could
+  read; for `--repo` subscriptions and PRs it couldn't check, it prints none. Read the PR once
+  when you subscribe.
 
 ## Events
 
@@ -94,6 +96,8 @@ What wakes a session and what doesn't:
 - **CI:** draft PRs never get CI events. Only the newest run of each workflow counts. For ten
   minutes after a PR is marked ready, draft-phase runs read as pending while the new runs start.
   Pending commit statuses (human gates such as a visual sign-off) don't hold up `ci_passed`.
+  A head with more than 100 checks and statuses reads as pending, since pr-watch reads only
+  the first 100: no CI events come for it, so check the PR yourself.
 - **Late subscriptions:** a review drafted before you subscribed but submitted after still
   reaches you, because comments count from when they were published.
 
