@@ -31,6 +31,7 @@ agent session, so pull requests, reviews and comments show up as
    owner's credentials:
 
    ```sh
+   mkdir -p "$HOME/.config/agent-github"
    git config --file "$HOME/.config/agent-github/gitconfig" --add credential.https://github.com.helper ""
    git config --file "$HOME/.config/agent-github/gitconfig" --add credential.https://github.com.helper "$HOME/.local/bin/git-credential-agent"
    ```
