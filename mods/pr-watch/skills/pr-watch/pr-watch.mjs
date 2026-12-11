@@ -53,9 +53,18 @@ const norm = (login) => (login || "").replace(/\[bot\]$/i, "").toLowerCase();
 // ---------- small helpers ----------
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ensureDir = (d) => fs.mkdirSync(d, { recursive: true, mode: 0o700 });
+// What the unit tests (../../tests/pr-watch.test.mjs) replace: GitHub, a wait's sleep, its
+// output, exiting, and starting the daemon. Commands and the daemon use only these.
+export const io = {
+  gh: (args, input) => runGh(args, input),
+  sleep,
+  write: (text) => writeOut(text),
+  exit: (code) => process.exit(code),
+  ensureDaemon: () => ensureDaemon(),
+};
 function die(msg, code = 2) {
   console.error(msg);
-  process.exit(code);
+  return io.exit(code);
 }
 function readJson(file, fallback) {
   try {
@@ -440,7 +449,7 @@ function printEvents(events, flags, extra = {}, text = "") {
   const out = flags.json
     ? `${JSON.stringify({ note: NOTE, events, ...extra })}\n`
     : `${events.length ? `${events.map(formatEvent).join("\n")}\n(${NOTE})\n` : ""}${text ? `${text}\n` : ""}`;
-  writeOut(out); // synchronous, so the events are out before the inbox files go
+  io.write(out); // synchronous, so the events are out before the inbox files go
 }
 function writeOut(text) {
   const buf = Buffer.from(text);
@@ -454,7 +463,8 @@ function writeOut(text) {
 }
 
 // ---------- GitHub ----------
-function gh(args, input) {
+const gh = (args, input) => io.gh(args, input);
+function runGh(args, input) {
   if (!fs.existsSync(GH)) throw new Error(`${GH} is missing; pr-watch only reads GitHub as the dgc-agent app`);
   const env = { ...process.env, AGENT_GITHUB_APP: "dgc-agent" };
   try {
@@ -1048,7 +1058,7 @@ function cmdAdd(flags) {
   }
   touch(activityFile(me));
   writeAtomic(POKE_FILE, String(Date.now()));
-  ensureDaemon();
+  io.ensureDaemon();
   for (const a of added) console.log(`watching ${a} for ${me}`);
   if (added.length && !liveWaiter(me)) console.log("No wait is running for this session: start `pr-watch wait` in the background.");
 }
@@ -1160,7 +1170,7 @@ async function cmdWait(flags) {
     }
     touch(activityFile(me));
     if (Date.now() - lastEnsure > ENSURE_EVERY) {
-      ensureDaemon();
+      io.ensureDaemon();
       lastEnsure = Date.now();
     }
     // A wait that resumes late (its process was suspended) takes only what came before its
@@ -1174,7 +1184,7 @@ async function cmdWait(flags) {
     }
     if (Date.now() > deadline)
       return printEvents([], flags, { timedOut: true }, `pr-watch: no events within ${flags.timeout}; run it again to keep waiting.`);
-    await sleep(Math.min(3000, deadline - Date.now()));
+    await io.sleep(Math.min(3000, deadline - Date.now()));
   }
 }
 
@@ -1187,7 +1197,7 @@ function cmdInbox(flags) {
     die(`pr-watch: ${me} has no subscriptions; run \`pr-watch add\` first`, 3);
   }
   touch(activityFile(me));
-  const started = ensureDaemon();
+  const started = io.ensureDaemon();
   const { events, files } = claimInbox(me);
   const note = events.length
     ? ""
@@ -1216,44 +1226,78 @@ const USAGE = `pr-watch: one shared GitHub PR watcher for all agent sessions (se
 Options: --as <name> names the subscriber (default: this session's id).
 Exit codes: 0 events, timeout or nothing to do; 2 usage error; 3 no subscriptions.`;
 
-const [cmd, ...rest] = process.argv.slice(2);
-if (!cmd || cmd === "help" || cmd === "--help" || cmd === "-h") {
-  console.log(USAGE);
-  process.exit(0);
-}
-const flags = parseArgs(rest);
-ensureDir(HOME);
-switch (cmd) {
-  case "add":
-    cmdAdd(flags);
-    break;
-  case "rm":
-    cmdRm(flags);
-    break;
-  case "ls":
-    cmdLs(flags);
-    break;
-  case "status":
-    noPositional(flags, "status");
-    cmdStatus();
-    break;
-  case "wait":
-    await cmdWait(flags);
-    break;
-  case "inbox":
-    cmdInbox(flags);
-    break;
-  case "stop": {
-    const pid = readPid();
-    const running = isOurs(pid, "daemon");
-    if (running) process.kill(pid, "SIGTERM");
-    console.log(running ? `stopped daemon ${pid}` : "daemon not running");
-    break;
-  }
-  case "daemon":
-    await daemon();
-    break;
-  default:
+async function main([cmd, ...rest]) {
+  if (!cmd || cmd === "help" || cmd === "--help" || cmd === "-h") {
     console.log(USAGE);
-    process.exit(2);
+    process.exit(0);
+  }
+  const flags = parseArgs(rest);
+  ensureDir(HOME);
+  await run(cmd, flags);
 }
+
+async function run(cmd, flags) {
+  switch (cmd) {
+    case "add":
+      cmdAdd(flags);
+      break;
+    case "rm":
+      cmdRm(flags);
+      break;
+    case "ls":
+      cmdLs(flags);
+      break;
+    case "status":
+      noPositional(flags, "status");
+      cmdStatus();
+      break;
+    case "wait":
+      await cmdWait(flags);
+      break;
+    case "inbox":
+      cmdInbox(flags);
+      break;
+    case "stop": {
+      const pid = readPid();
+      const running = isOurs(pid, "daemon");
+      if (running) process.kill(pid, "SIGTERM");
+      console.log(running ? `stopped daemon ${pid}` : "daemon not running");
+      break;
+    }
+    case "daemon":
+      await daemon();
+      break;
+    default:
+      console.log(USAGE);
+      process.exit(2);
+  }
+}
+
+export {
+  ciStatus,
+  claimInbox,
+  claimWaiter,
+  cmdAdd,
+  cmdInbox,
+  cmdWait,
+  daemonHealthy,
+  diffPr,
+  endSubs,
+  fetchPrs,
+  loadSubs,
+  openPrsByRepo,
+  pollOnce,
+  recoverClaims,
+  removeStale,
+  stateChanges,
+};
+
+// Run as a command, not when the unit tests import this file.
+const invoked = (() => {
+  try {
+    return fs.realpathSync(process.argv[1]) === SCRIPT;
+  } catch {
+    return false;
+  }
+})();
+if (invoked) await main(process.argv.slice(2));

@@ -55,5 +55,17 @@ found. It never reaches GitHub or the daemon sessions use.
 mise exec -- uv run --no-project --python 3.15 python -m unittest tests.test_pr_watch
 ```
 
+[`tests/pr-watch.test.mjs`](tests/pr-watch.test.mjs) unit-tests the
+delivery logic with `node --test`. It imports the script, which runs no
+command when imported, and replaces its GitHub calls, output, exit and daemon
+start through the exported `io` object. Mocked `fs` calls put another
+process's action in the middle of a read or a lock reclaim, so each race is
+reproduced exactly; Node's mock timers set the clock. `mise run verify` runs
+it too:
+
+```bash
+node --test mods/pr-watch/tests/
+```
+
 The script doesn't follow tools/pr-queue's oxlint and oxfmt rules, so those
 aren't run on it.
