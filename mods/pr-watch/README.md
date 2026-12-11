@@ -43,6 +43,17 @@ state is on disk, but GitHub gets polled more often for a while.
 
 ## Checks
 
-`mise run verify` checks the spelling of both files. There are no tests yet,
-and the script doesn't follow tools/pr-queue's oxlint and oxfmt rules, so
-those aren't run on it.
+[`tests/test_pr_watch.py`](../../tests/test_pr_watch.py) runs the script
+against a fake `gh`, in a temporary state directory and home, with the
+script's test overrides (`PR_WATCH_HOME`, `PR_WATCH_GH`,
+`PR_WATCH_INTERVAL`, `PR_WATCH_IDLE_MINUTES`). It covers each subcommand's
+arguments, how subscriptions are stored, event lines, the daemon's polling,
+and how `ps` is found. It never reaches GitHub or the daemon sessions use.
+`mise run verify` runs it with the repository's other Python tests:
+
+```bash
+mise exec -- uv run --no-project --python 3.15 python -m unittest tests.test_pr_watch
+```
+
+The script doesn't follow tools/pr-queue's oxlint and oxfmt rules, so those
+aren't run on it.

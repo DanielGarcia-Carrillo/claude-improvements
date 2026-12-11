@@ -38,6 +38,9 @@ const GC_AFTER = 14 * 86_400_000; // forget sessions that haven't used pr-watch 
 const STATE_TTL = 30 * 86_400_000; // keep seen-comment ids of untracked PRs this long
 const LOCAL_GH = path.join(os.homedir(), ".local/bin/gh");
 const GH = TEST_MODE && process.env.PR_WATCH_GH ? process.env.PR_WATCH_GH : LOCAL_GH;
+// ps by absolute path, so the PATH of whichever session runs this can't pick the program
+// that decides whether a pid is ours.
+const PS = "/bin/ps";
 // Content written by agents never wakes anyone: the bot itself, and text that carries the
 // agent attribution line or a verifier header, even from Daniel's account.
 // (Commit trailers aren't matched: a person may quote one, and agent comments carry the 🤖 line.)
@@ -90,7 +93,7 @@ function alive(pid) {
 function isOurs(pid, sub) {
   if (!alive(pid)) return false;
   try {
-    const cmd = execFileSync("ps", ["-o", "command=", "-p", String(pid)], { encoding: "utf8" });
+    const cmd = execFileSync(PS, ["-o", "command=", "-p", String(pid)], { encoding: "utf8" });
     return /pr-watch/.test(cmd) && new RegExp(`\\s${sub}(\\s|$)`).test(cmd);
   } catch {
     return false;
@@ -115,7 +118,7 @@ function readLock(file) {
 const readPid = () => readLock(PID_FILE).pid;
 function procStart(pid) {
   try {
-    return execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8" }).trim();
+    return execFileSync(PS, ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8" }).trim();
   } catch {
     return "";
   }
@@ -203,11 +206,11 @@ function innermostAgent() {
   for (let i = 0; i < 12 && pid > 1; i++) {
     let line;
     try {
-      line = execFileSync("ps", ["-o", "ppid=,comm=", "-p", String(pid)], { encoding: "utf8" }).trim();
+      line = execFileSync(PS, ["-o", "ppid=,comm=", "-p", String(pid)], { encoding: "utf8" }).trim();
     } catch {
       return null;
     }
-    const m = line.match(/^(\d+)\s+(.*)$/);
+    const m = line.match(/^(\d+)\s+(\S.*)$/);
     if (!m) return null;
     const name = path.basename(m[2]).toLowerCase();
     if (name.includes("codex")) return "codex";
@@ -245,13 +248,24 @@ function parseRepo(ref) {
   return { owner: m[1], repo: m[2] };
 }
 
+// GitHub's GraphQL Int is 32-bit: a larger number fails the whole query it's in, and with
+// it every other PR polled in the same batch.
+function prNumber(digits, ref) {
+  const n = Number(digits);
+  if (n < 1 || n > 2147483647) die(`pr-watch: ${ref} doesn't name a PR GitHub can look up`);
+  return n;
+}
+
 function parsePr(ref) {
   let m = ref.match(/^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)/);
-  if (m) return { owner: m[1], repo: m[2], number: Number(m[3]) };
+  if (m) return { owner: m[1], repo: m[2], number: prNumber(m[3], ref) };
   m = ref.match(/^([\w.-]+)\/([\w.-]+)#(\d+)$/);
-  if (m) return { owner: m[1], repo: m[2], number: Number(m[3]) };
+  if (m) return { owner: m[1], repo: m[2], number: prNumber(m[3], ref) };
   m = ref.match(/^#?(\d+)$/);
-  if (m) return { ...localRepo(), number: Number(m[1]) };
+  if (m) {
+    const number = prNumber(m[1], ref);
+    return { ...localRepo(), number };
+  }
   return die(`pr-watch: can't read PR "${ref}"; use a URL, owner/repo#123 or 123`);
 }
 
@@ -279,10 +293,22 @@ function migrateSubs() {
     }
   }
 }
+// An old "pr__owner__repo__N" key. Owners can't contain "_", so the first "__" ends the owner;
+// the last one starts the number. Split rather than match, to avoid a backtracking regex.
+function legacyPrKey(key) {
+  if (!key.startsWith("pr__")) return null;
+  const rest = key.slice(4);
+  const first = rest.indexOf("__");
+  const last = rest.lastIndexOf("__");
+  if (first < 1 || last < first + 3) return null;
+  const [owner, repo, number] = [rest.slice(0, first), rest.slice(first + 2, last), rest.slice(last + 2)];
+  const name = /^[\w.-]+$/;
+  if (!name.test(owner) || !name.test(repo) || !/^\d+$/.test(number)) return null;
+  return { owner, repo, number: Number(number) };
+}
 function migrateState(state) {
   for (const [key, st] of Object.entries(state.prs)) {
-    const m = key.match(/^pr__([\w.-]+?)__([\w.-]+)__(\d+)$/);
-    const p = m ? { owner: m[1], repo: m[2], number: Number(m[3]) } : st.owner ? { owner: st.owner, repo: st.repo, number: st.number } : null;
+    const p = legacyPrKey(key) ?? (st.owner ? { owner: st.owner, repo: st.repo, number: st.number } : null);
     if (!p || prKey(p) === key) continue;
     delete state.prs[key];
     const into = state.prs[prKey(p)];
@@ -429,7 +455,7 @@ const PR_FIELDS = `number url title state isDraft mergeable headRefOid author { 
   reviews(last: 40) { nodes { id state body submittedAt url authorAssociation author { __typename login } } }
   comments(last: 50) { nodes { ${COMMENT} } }
   reviewThreads(last: 100) { totalCount nodes { path comments(last: 20) { nodes { ${COMMENT} } } } }
-  commits(last: 1) { nodes { commit { oid statusCheckRollup { contexts(first: 100) { nodes { __typename
+  commits(last: 1) { nodes { commit { oid statusCheckRollup { contexts(first: 100) { pageInfo { hasNextPage } nodes { __typename
     ... on CheckRun { name status conclusion startedAt completedAt checkSuite { workflowRun { databaseId createdAt workflow { databaseId name } } } }
     ... on StatusContext { context state createdAt } } } } } } }`;
 
@@ -463,10 +489,11 @@ function fetchPrs(prs, onBatch) {
 }
 
 function openPrsByRepo(owner, repo) {
-  const { data } = graphql(
+  const { data, errors = [] } = graphql(
     `{ repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(repo)}) { pullRequests(states: OPEN, first: 100, orderBy: {field: UPDATED_AT, direction: DESC}) { nodes { number author { login } } } } }`,
   );
-  return data.repository?.pullRequests?.nodes ?? [];
+  if (!data.repository) throw new Error(oneLine(errors.map((e) => e.message).join("; ") || "repository not found", 200));
+  return data.repository.pullRequests?.nodes ?? [];
 }
 
 // ---------- reading one PR ----------
@@ -475,7 +502,8 @@ const wfKey = (w) => w.workflow?.databaseId ?? w.workflow?.name;
 
 function ciStatus(pr, now = Date.now()) {
   const readyAt = pr.timelineItems?.nodes?.[0]?.createdAt || "";
-  const contexts = pr.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts?.nodes ?? [];
+  const rollup = pr.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts;
+  const contexts = rollup?.nodes ?? [];
   const runs = contexts.filter((c) => c.__typename === "CheckRun");
   // Only the newest run of each workflow counts: an older run (from the PR's draft phase,
   // or one that was re-run or cancelled by a concurrency group) no longer describes the head.
@@ -509,6 +537,8 @@ function ciStatus(pr, now = Date.now()) {
   if (!all.length) return { status: "none", failing: [] };
   if (all.some((c) => !c.done)) return { status: "pending", failing: [] };
   const failing = all.filter((c) => c.bad).map((c) => c.name);
+  // Only the first 100 contexts are read: a failure among them is final, but a pass isn't.
+  if (!failing.length && rollup?.pageInfo?.hasNextPage) return { status: "pending", failing };
   return { status: failing.length ? "failure" : "success", failing };
 }
 
@@ -615,8 +645,26 @@ function pollOnce(state, onBatch) {
   const targets = new Map();
   for (const s of subs.filter((x) => x.kind === "pr")) targets.set(prKey(s), { owner: s.owner, repo: s.repo, number: s.number });
   const repos = new Map(subs.filter((s) => s.kind === "repo").map((s) => [repoKey(s), s]));
+  let delivered = 0;
+  const errors = [];
+  state.repoErrors ||= {};
   for (const r of repos.values()) {
-    for (const n of openPrsByRepo(r.owner, r.repo)) {
+    let open;
+    try {
+      open = openPrsByRepo(r.owner, r.repo);
+    } catch (e) {
+      // Tell the repo's subscribers after 3, 10 and 30 failed listings in a row, then every 30.
+      // Its PRs found earlier are still polled below.
+      const name = `${r.owner}/${r.repo}`;
+      errors.push(`${name}: ${e.message}`);
+      const n = (state.repoErrors[repoKey(r)] = (state.repoErrors[repoKey(r)] || 0) + 1);
+      if (n === 3 || n === 10 || n % 30 === 0)
+        for (const who of new Set(subs.filter((s) => s.kind === "repo" && repoKey(s) === repoKey(r)).map((s) => s.subscriber)))
+          delivered += deliver(who, [{ pr: name, type: "watcher_error", text: `listing this repo's open PRs failed ${n} times in a row: ${e.message}`, at: new Date().toISOString() }]);
+      continue;
+    }
+    delete state.repoErrors[repoKey(r)];
+    for (const n of open) {
       const p = { owner: r.owner, repo: r.repo, number: n.number };
       if (!interestedSubs(subs, p, n.author?.login).some((s) => s.kind === "repo")) continue;
       targets.set(prKey(p), p);
@@ -635,8 +683,6 @@ function pollOnce(state, onBatch) {
   }
 
   const details = fetchPrs([...targets.values()], onBatch);
-  let delivered = 0;
-  const errors = [];
   for (const [key, p] of targets) {
     guard();
     const res = details.get(key);

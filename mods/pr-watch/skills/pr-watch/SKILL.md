@@ -1,6 +1,6 @@
 ---
 name: pr-watch
-description: Wake this session when its GitHub pull requests change: new reviews and comments from people or review bots, approvals, CI passing or failing, merge conflicts, merges and closes. Use it for every PR a session opens, pushes to or takes over, including PRs by dgc-agent[bot] or under Daniel's account, because the Claude app's own PR monitor (Auto-fix) can't watch those. One shared daemon polls GitHub for all sessions, so never start another watcher or poll PRs yourself.
+description: "Wake this session when its GitHub pull requests change: new reviews and comments from people or review bots, approvals, CI passing or failing, merge conflicts, merges and closes. Use it for every PR a session opens, pushes to or takes over, including PRs by dgc-agent[bot] or under Daniel's account, because the Claude app's own PR monitor (Auto-fix) can't watch those. One shared daemon polls GitHub for all sessions, so never start another watcher or poll PRs yourself."
 ---
 
 # pr-watch
