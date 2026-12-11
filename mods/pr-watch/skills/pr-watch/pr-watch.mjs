@@ -520,7 +520,9 @@ function openPrsByRepo(owner, repo, onPage) {
     const { data, errors = [] } = graphql(
       `{ repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(repo)}) { pullRequests(states: OPEN, first: 100${cursor}, orderBy: {field: UPDATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number author { login } } } } }`,
     );
-    if (!data.repository) throw new Error(oneLine(errors.map((e) => e.message).join("; ") || "repository not found", 200));
+    if (!data.repository)
+      // GitHub answered, about this repository: not an outage.
+      throw Object.assign(new Error(oneLine(errors.map((e) => e.message).join("; ") || "repository not found", 200)), { repoLevel: true });
     const prs = data.repository.pullRequests;
     nodes.push(...(prs?.nodes ?? []));
     if (!prs?.pageInfo?.hasNextPage || !prs.pageInfo.endCursor) return nodes;
@@ -544,7 +546,7 @@ function ciStatus(pr, now = Date.now()) {
   const contexts = rollup?.nodes ?? [];
   const runs = contexts.filter((c) => c.__typename === "CheckRun");
   // Only the newest run of each workflow counts: an older run (from the PR's draft phase,
-  // or one that was re-run or cancelled by a concurrency group) no longer describes the head.
+  // or one that was re-run or canceled by a concurrency group) no longer describes the head.
   const newestRun = new Map();
   for (const c of runs) {
     const w = c.checkSuite?.workflowRun;
@@ -709,19 +711,14 @@ function pollOnce(state, onBatch) {
   let delivered = 0;
   const errors = [];
   state.repoErrors ||= {};
+  for (const k of Object.keys(state.repoErrors)) if (!repos.has(k)) delete state.repoErrors[k];
+  const failedListings = [];
   for (const r of repos.values()) {
     let open;
     try {
       open = openPrsByRepo(r.owner, r.repo, onBatch);
     } catch (e) {
-      // Tell the repo's subscribers after 3, 10 and 30 failed listings in a row, then every 30.
-      // Its PRs found earlier are still polled below.
-      const name = `${r.owner}/${r.repo}`;
-      errors.push(`${name}: ${e.message}`);
-      const n = (state.repoErrors[repoKey(r)] = (state.repoErrors[repoKey(r)] || 0) + 1);
-      if (n === 3 || n === 10 || n % 30 === 0)
-        for (const who of new Set(subs.filter((s) => s.kind === "repo" && repoKey(s) === repoKey(r)).map((s) => s.subscriber)))
-          delivered += deliver(who, [{ pr: name, type: "watcher_error", text: `listing this repo's open PRs failed ${n} times in a row: ${e.message}`, at: new Date().toISOString() }]);
+      failedListings.push([r, e]);
       continue;
     } finally {
       // Each listing can take up to gh's 90-second timeout; beat so waits don't think the daemon hung.
@@ -742,6 +739,20 @@ function pollOnce(state, onBatch) {
   // including ones whose first read hasn't succeeded yet (no state), while the repo can't be listed.
   for (const [key, st] of Object.entries(state.prs))
     if (st.viaRepo && (st.state === "OPEN" || !st.state) && !st.untracked && repos.has(repoKey(st))) targets.set(key, { owner: st.owner, repo: st.repo, number: st.number });
+  // With nothing else to read, every listing failing to reach GitHub is an outage: fail the
+  // poll, so the daemon backs off and tells every session, as when PR reads fail.
+  if (failedListings.length && failedListings.length === repos.size && !targets.size && failedListings.every(([, e]) => !e.repoLevel))
+    throw new Error(`listing open PRs failed for every repository: ${failedListings[0][1].message}`);
+  for (const [r, e] of failedListings) {
+    // Tell the repo's subscribers after 3, 10 and 30 failed listings in a row, then every 30.
+    // Its PRs found earlier are still polled below.
+    const name = `${r.owner}/${r.repo}`;
+    errors.push(`${name}: ${e.message}`);
+    const n = (state.repoErrors[repoKey(r)] = (state.repoErrors[repoKey(r)] || 0) + 1);
+    if (n === 3 || n === 10 || n % 30 === 0)
+      for (const who of new Set(subs.filter((s) => s.kind === "repo" && repoKey(s) === repoKey(r)).map((s) => s.subscriber)))
+        delivered += deliver(who, [{ pr: name, type: "watcher_error", text: `listing this repo's open PRs failed ${n} times in a row: ${e.message}`, at: new Date().toISOString() }]);
+  }
   // PRs nobody follows any more keep their seen ids for a while, so a re-subscription or a
   // reopened PR doesn't replay old comments; their CI/merge state starts over, though.
   for (const [key, st] of Object.entries(state.prs)) {

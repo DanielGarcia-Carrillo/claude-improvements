@@ -56,6 +56,9 @@ def phase(name):
 
 
 data = load()
+if data.get("down"):
+    sys.stderr.write("connect: connection refused\n")
+    sys.exit(1)
 with open(DATA + ".calls", "a") as log:
     log.write(json.dumps({"args": sys.argv[1:], "app": os.environ.get("AGENT_GITHUB_APP")}) + "\n")
 
@@ -240,12 +243,20 @@ class PrWatchTests(unittest.TestCase):
         for p in self.procs:
             p.kill()
             p.communicate()
-        self.run_pr_watch("stop")
         try:
             pid = int(json.loads((self.state / "daemon.pid").read_text())["pid"])
-            os.kill(pid, signal.SIGTERM)
         except (OSError, ValueError, KeyError):
-            pass
+            pid = None
+        self.run_pr_watch("stop")
+        # Wait for the daemon to exit (it may be inside a gh call), so it can't write into the
+        # temporary directory after it is removed.
+        deadline = time.time() + 15
+        while pid and time.time() < deadline:
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except OSError:
+                break
+            time.sleep(0.1)
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def save(self):
@@ -717,6 +728,23 @@ class PrWatchTests(unittest.TestCase):
         self.data["unreadable_repos"] = ["owner/repo"]
         self.set_pr("owner/repo", 1, author="alice", comments=[comment("c1", "carol", "read at last")])
         self.wait_for_events("read at last")
+
+    def test_an_outage_with_only_repository_subscriptions_tells_every_session(self):
+        self.data["down"] = True
+        self.save()
+        self.run_pr_watch("add", "--as", "t1", "--repo", "owner/repo")
+        out = self.wait_for_events("pr-watch watcher_error")
+        self.assertIn("polling GitHub failed 3 times in a row: listing open PRs failed for every repository", out)
+        self.assertNotIn("listing this repo's open PRs failed", out)
+        self.assertIn("poll failed (2)", (self.state / "daemon.log").read_text())
+
+    def test_listing_error_counts_go_with_the_repository_subscription(self):
+        self.state.mkdir(parents=True)
+        (self.state / "state.json").write_text(json.dumps({"prs": {}, "repoErrors": {"repo~owner~gone": 7}}))
+        self.set_pr("owner/repo", 5)
+        self.run_pr_watch("add", "--as", "t1", "owner/repo#5")
+        self.wait_until(self.polled("pr~owner~repo~5"), "the first poll")
+        self.assertEqual(json.loads((self.state / "state.json").read_text())["repoErrors"], {})
 
     def test_repository_subscriptions_find_prs_by_author(self):
         self.set_pr("owner/repo", 1, author="alice")
