@@ -84,7 +84,7 @@ verify gate before handoff; the pre-commit is a fast file check.
   mkdir -p target
   cargo nextest list --workspace --all-features --locked \
     --list-type binaries-only --message-format json >target/binaries.json
-  cargo metadata --format-version 1 --all-features --no-deps --locked >target/metadata.json
+  cargo metadata --format-version 1 --all-features --locked >target/metadata.json
   cargo nextest run --binaries-metadata target/binaries.json --cargo-metadata target/metadata.json
   ```
 - **Advisories run on main and weekly, not on PRs or in `just verify`**, so
