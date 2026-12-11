@@ -74,6 +74,13 @@ verify gate before handoff; the pre-commit is a fast file check.
   instead of `RUSTFLAGS=-D warnings`, which throws away the build cache.
 - **nextest does not run doctests.** `just test` runs `cargo test --doc`
   after it; keep both.
+- **Every `cargo build`, `test` or `run` rewrites `target/debug/<bin>`, even
+  when nothing changed.** A step that runs that binary beside another cargo
+  command can run a file that is being replaced. To run steps in parallel,
+  build once and run the built tests (`cargo nextest list --list-type
+  binaries-only --message-format json`, then `cargo nextest run
+  --binaries-metadata`), and give a build with other features its own
+  `CARGO_TARGET_DIR`.
 - **Advisories run on main and weekly, not on PRs or in `just verify`**, so
   a fresh RUSTSEC entry shows up as a red main build, not on your branch.
   `just deny-all` checks them now.

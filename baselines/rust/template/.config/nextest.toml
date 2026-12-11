@@ -1,6 +1,18 @@
+# The oldest nextest this config works with. mise.toml pins the exact version;
+# this makes a nextest from outside mise (an older `cargo install`) refuse to
+# run, instead of warning about settings it doesn't know and running without them.
+[nextest-version]
+required = "0.9.148"
+
 [profile.default]
 # A hung test is killed after two minutes instead of stalling an agent.
 slow-timeout = { period = "30s", terminate-after = 4 }
+
+# Start known slow tests first, so they don't set the run's wall time by
+# starting last. `--final-status-level slow` lists the slowest.
+# [[profile.default.overrides]]
+# filter = "test(=module::slow_test)"
+# priority = 100
 
 [profile.ci]
 fail-fast = false
