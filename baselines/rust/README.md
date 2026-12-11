@@ -91,6 +91,16 @@ resets an existing hook path automatically.
 | Async or network I/O | tokio with only the features used; a decision recorded in an ADR |
 | Coverage, mutation testing | cargo-llvm-cov, cargo-mutants |
 
+## Coverage
+
+`just verify` and CI enforce 80% overall line coverage and 90% coverage of
+changed executable lines using `coverage-policy.toml`. The LLVM report
+covers workspace source exercised by nextest. Stable Rust runs doctests
+separately. `just coverage` writes HTML to `coverage/rust-html/`; `just test`
+runs the tests without instrumentation. Set `COVERAGE_BASE` to compare
+against a specific parent. CI uses the PR target SHA or the preceding commit
+on main.
+
 ## Debug information in Rust CI
 
 Default routine hosted Rust checks and tests to `line-tables-only` when
