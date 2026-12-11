@@ -1,0 +1,9 @@
+{
+  "name": "pr-watch",
+  "version": "0.1.0",
+  "description": "Wake agent sessions when their GitHub pull requests get reviews, comments, CI results, conflicts or merges, through one shared watcher.",
+  "license": "MIT",
+  "author": {
+    "name": "Daniel Garcia Carrillo"
+  }
+}
