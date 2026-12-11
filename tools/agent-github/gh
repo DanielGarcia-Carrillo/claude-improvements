@@ -1,0 +1,22 @@
+#!/bin/bash
+# gh: inside an agent session (AGENT_GITHUB_APP set by Claude Code's or Codex's
+# settings) run as the dgc-agent GitHub App; otherwise exactly the normal gh.
+# Install as ~/.local/bin/gh, ahead of the real gh on PATH.
+set -euo pipefail
+self=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+real=""
+for candidate in /opt/homebrew/bin/gh /usr/local/bin/gh /usr/bin/gh; do
+  if [[ -x $candidate && $candidate != "$self/gh" ]]; then
+    real=$candidate
+    break
+  fi
+done
+[[ -n $real ]] || {
+  echo "gh: no real gh found in /opt/homebrew/bin, /usr/local/bin or /usr/bin" >&2
+  exit 1
+}
+if [[ -n ${AGENT_GITHUB_APP:-} ]]; then
+  GH_TOKEN="$("$self/gh-app-token")" || exit 1
+  export GH_TOKEN
+fi
+exec "$real" "$@"

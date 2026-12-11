@@ -1,0 +1,87 @@
+#!/bin/bash
+# relay: make one GitHub API call as dgc-agent from a session that can't hold
+# the app's token, such as a Claude Code cloud session. It dispatches the
+# repository's agent-github workflow (actions/agent-github), waits for it and
+# prints the response JSON on stdout.
+#
+#   relay OWNER/REPO METHOD PATH [BODY_FILE|-]
+#
+# PATH is a REST path under repos/OWNER/REPO/, or graphql. BODY_FILE holds the
+# request body as JSON; - reads it from stdin. The dispatch itself goes through
+# the session's own gh, as the owner; only the call inside the workflow runs as
+# the bot. Exit 0 on success, 1 if GitHub refused the call, 2 on a usage or
+# relay error.
+set -euo pipefail
+
+usage() {
+  sed -n '2,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
+  exit 2
+}
+die() {
+  echo "relay: $1" >&2
+  exit 2
+}
+
+[[ $# -ge 3 && $# -le 4 ]] || usage
+repo=$1
+method=$2
+path=${3#/}
+body=""
+if [[ $# -eq 4 ]]; then
+  if [[ $4 == - ]]; then
+    body=$(cat)
+  else
+    [[ -r $4 ]] || die "cannot read $4"
+    body=$(<"$4")
+  fi
+  jq -e . >/dev/null <<<"$body" || die "the body is not valid JSON"
+  body=$(jq -c . <<<"$body")
+fi
+[[ $repo == */* ]] || die "the repository must be OWNER/REPO, not '$repo'"
+[[ $path == graphql || $path == "repos/$repo/"* ]] || die "the path must start with repos/$repo/ or be graphql"
+
+workflow=${AGENT_GITHUB_WORKFLOW:-agent-github.yml}
+timeout=${AGENT_GITHUB_TIMEOUT:-300}
+interval=${AGENT_GITHUB_POLL:-5}
+ref=$(gh api "repos/$repo" --jq .default_branch)
+request_id="$(date +%s)-$$-$RANDOM"
+
+dispatch=$(gh api -X POST "repos/$repo/actions/workflows/$workflow/dispatches" \
+  -f "ref=$ref" -F return_run_details=true \
+  -f "inputs[request_id]=$request_id" -f "inputs[method]=$method" \
+  -f "inputs[path]=$path" -f "inputs[body]=$body") ||
+  die "could not dispatch $workflow in $repo; is the workflow on $ref?"
+run_id=$(jq -r '.workflow_run_id // empty' <<<"${dispatch:-{\}}" 2>/dev/null || true)
+
+deadline=$((SECONDS + timeout))
+# Without run details in the dispatch response, find the run by its name.
+while [[ -z $run_id ]]; do
+  ((SECONDS < deadline)) || die "no run of $workflow named for request $request_id appeared"
+  sleep "$interval"
+  run_id=$(gh api "repos/$repo/actions/workflows/$workflow/runs?event=workflow_dispatch&per_page=20" \
+    --jq ".workflow_runs[] | select(.display_title == \"agent-github $request_id\") | .id" | head -n 1)
+done
+
+while :; do
+  run=$(gh api "repos/$repo/actions/runs/$run_id")
+  status=$(jq -r .status <<<"$run")
+  [[ $status == completed ]] && break
+  ((SECONDS < deadline)) || die "run $run_id is still $status after ${timeout}s: $(jq -r .html_url <<<"$run" || true)"
+  sleep "$interval"
+done
+conclusion=$(jq -r .conclusion <<<"$run")
+url=$(jq -r .html_url <<<"$run")
+
+job=$(gh api "repos/$repo/actions/runs/$run_id/jobs" --jq '.jobs[0].id // empty')
+[[ -n $job ]] || die "run $run_id has no job ($conclusion); did someone other than the owner dispatch it? $url"
+annotation=$(gh api "repos/$repo/check-runs/$job/annotations" \
+  --jq '[.[] | select(.title == "agent-github response" or .title == "agent-github")][0] // empty')
+message=$(jq -r '.message // empty' <<<"${annotation:-{\}}")
+
+if [[ $conclusion == success ]]; then
+  # "HTTP <status> <json>"
+  echo "${message#HTTP * }"
+  exit 0
+fi
+echo "relay: $method $path failed ($conclusion): ${message:-no message} $url" >&2
+exit 1

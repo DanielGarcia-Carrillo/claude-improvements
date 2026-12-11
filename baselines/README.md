@@ -9,6 +9,8 @@ strict, local, fast checks whose failures say how to fix them.
 |---|---|
 | [general/principles.md](general/principles.md) | Errors as the interface for agents, dependencies, implementation ethos, ways of working |
 | [pr-workflow.md](pr-workflow.md) | Shared rules for PR sizing, readiness and merging |
+| [issue-completion.md](issue-completion.md) | Shared rules for when a tracked issue is done: an independent evaluator decides |
+| [issue-triage.md](issue-triage.md) | Shared rules for filing and triaging issues: type, priority and what the work is for |
 | [general/kickoff.md](general/kickoff.md) | Requirement questions to ask before choosing infrastructure |
 | [general/infra.md](general/infra.md) | Hosting (Cloudflare), data, CI, toolchains, Claude Code mechanisms |
 | [general/ci-speed.md](general/ci-speed.md) | Keeping CI and local checks proportional to a change: defaults for new projects, steps for existing ones |
@@ -21,19 +23,23 @@ strict, local, fast checks whose failures say how to fix them.
 | [python/](python/README.md) | Python tool, script or pipeline on uv, ruff and ty: defaults, agent fragment, runnable template |
 | [scaffold-check/](#scaffold-check) | Pinned lockfiles for the scaffold check; never copied into a project |
 
-## Install the shared PR guide
+## Install the shared guides
 
-From a current checkout of this repository, copy the [PR guide](pr-workflow.md)
-to the shared agent directory:
+From a current checkout of this repository, copy the [PR guide](pr-workflow.md),
+the [issue-completion guide](issue-completion.md) and the
+[issue-triage guide](issue-triage.md) to the shared agent directory:
 
 ```sh
 mkdir -p "$HOME/.agents/guides"
 cp baselines/pr-workflow.md "$HOME/.agents/guides/pull-requests.md"
+cp baselines/issue-completion.md baselines/issue-triage.md "$HOME/.agents/guides/"
 ```
 
-Reference `~/.agents/guides/pull-requests.md` from both Claude Code and Codex
-instructions. Repeat the copy when updating the guide so both clients read
-the same file. Record project-specific roles and approval rules in the
+Reference `~/.agents/guides/pull-requests.md`, `issue-triage.md` and
+`issue-completion.md` from both Claude Code and Codex instructions. Repeat the copy when updating a guide so both clients read
+the same file. In a Claude Code cloud session,
+[`tools/cloud-setup.sh`](../tools/cloud-setup.sh) does this from the
+environment's setup script. Record project-specific roles and approval rules in the
 repository's agent instructions.
 
 ## Starting a project
