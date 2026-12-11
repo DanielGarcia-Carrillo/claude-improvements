@@ -1,0 +1,22 @@
+#!/bin/bash
+# cloud-setup.sh: give a Claude Code cloud session the shared agent setup that
+# a local machine gets from ~/.agents. A cloud environment's setup script runs
+# it from the directory that holds the checkouts:
+#   if [ -x claude-improvements/tools/cloud-setup.sh ]; then claude-improvements/tools/cloud-setup.sh; fi
+# It installs the shared guides and links every mod's skills into ~/.agents/skills,
+# where the guides refer to them. Project skills already load from each
+# checkout's .claude/skills. It is idempotent and copies no secrets.
+set -euo pipefail
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+
+mkdir -p "$HOME/.agents/guides" "$HOME/.agents/skills"
+cp "$repo/baselines/pr-workflow.md" "$HOME/.agents/guides/pull-requests.md"
+cp "$repo/baselines/issue-completion.md" "$HOME/.agents/guides/issue-completion.md"
+cp "$repo/baselines/issue-triage.md" "$HOME/.agents/guides/issue-triage.md"
+
+linked=0
+for skill in "$repo"/mods/*/skills/*/; do
+  ln -sfn "${skill%/}" "$HOME/.agents/skills/$(basename "$skill")"
+  ((linked += 1))
+done
+echo "cloud-setup: installed 3 guides and $linked skill links in $HOME/.agents"

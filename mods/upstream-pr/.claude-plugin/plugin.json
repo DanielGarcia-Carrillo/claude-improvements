@@ -1,0 +1,9 @@
+{
+  "name": "upstream-pr",
+  "version": "0.1.0",
+  "description": "Contribute a change to an open-source project the way its maintainers expect, through a draft on the user's fork first.",
+  "license": "MIT",
+  "author": {
+    "name": "Daniel Garcia Carrillo"
+  }
+}
