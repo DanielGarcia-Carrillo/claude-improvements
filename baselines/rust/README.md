@@ -7,7 +7,8 @@ working workspace that passes `just verify`;
 [`CLAUDE.stack.md`](CLAUDE.stack.md) is the Rust part of the new repo's agent
 file.
 
-Versions and statuses were checked on 2026-10-20.
+Versions and statuses were checked on 2026-10-20; the verification rows in
+[Add when needed](#add-when-needed) on 2026-12-09.
 
 ## Using it
 
@@ -81,7 +82,12 @@ resets an existing hook path automatically.
 | Source-span diagnostics (parsers, config files) | `miette` or `annotate-snippets` for labeled spans; keep codes and hints |
 | An error type of the binary's own, with context chains | `anyhow` with `.with_context(…)` at I/O boundaries; the reporter downcasts to the core error for its code |
 | Feature flags | `cargo hack --feature-powerset check` in CI |
-| `unsafe` (FFI only) | `unsafe_code = "deny"` with `#[expect(unsafe_code, reason)]` at each site, `undocumented_unsafe_blocks`, Miri in CI |
+| `unsafe` in the crate's own code (raw pointers, `transmute`, `unsafe impl Send` or `Sync`) | Lower the workspace's `unsafe_code` from `forbid` to `deny`, which every crate inherits, and keep `#![forbid(unsafe_code)]` at the top of the crates that stay safe. Add `#[expect(unsafe_code, reason = "…")]` at each site and `multiple_unsafe_ops_per_block` (`undocumented_unsafe_blocks` is already on). Run Miri on that crate's tests ([Miri](../explorations/rust-verification.md#miri)) |
+| `unsafe` for FFI | The same lints. Miri can't run FFI tests (its native-library support is experimental), so run them under `cargo careful` with AddressSanitizer on a pinned nightly, and keep Miri for the Rust side ([cargo-careful](../explorations/rust-verification.md#the-others)) |
+| A concurrent protocol over a trait (leases, claim-then-check, compare-and-swap on a store) | `loom` as a dev-dependency, driving the real functions against an in-memory fake of the trait. No `cfg(loom)`, so it runs in the normal test job ([loom](../explorations/rust-verification.md#loom)) |
+| Hand-written synchronization (atomics, a custom lock or queue) | `loom` models behind a crate-specific cfg in a job of their own, or `shuttle` when the code is too big for loom to explore ([loom](../explorations/rust-verification.md#loom)) |
+| Bounded inputs that must all be proven correct (index arithmetic, a binary decoder) | An exhaustive small-input `#[test]` or a proptest first; Kani proofs behind `cfg(kani)` only when the inputs are too many to enumerate ([Kani](../explorations/rust-verification.md#kani)) |
+| A parser of untrusted input | `cargo-fuzz` on a pinned nightly and the weekly schedule, not as a PR gate, plus a test that replays the saved crashes; or `bolero`, whose harness also runs as an ordinary test ([fuzzing](../explorations/rust-verification.md#the-others)) |
 | Async or network I/O | tokio with only the features used; a decision recorded in an ADR |
 | Coverage, mutation testing | cargo-llvm-cov, cargo-mutants |
 
