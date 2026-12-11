@@ -339,16 +339,20 @@ they touch.
 
 ## 10. Open the pull request
 
-In own-repo mode, push the branch first. Run step 5's scan once more, then
-push it new, or with a lease on the commit the user saw if the branch
-already exists on the remote:
+In own-repo mode, push the branch first. Confirm `git rev-parse HEAD` is
+still the commit the user saw, and run step 5's scan once more. A new
+branch is pushed plainly:
 
 ```bash
 git push -u UPSTREAM_REMOTE BRANCH
 ```
 
+If the branch already exists on the remote, fetch it and lease on the tip
+you fetched, so a push someone else made since is refused, not overwritten:
+
 ```bash
-git push --force-with-lease=BRANCH:REVIEWED_SHA UPSTREAM_REMOTE BRANCH
+git fetch UPSTREAM_REMOTE BRANCH
+git push --force-with-lease=BRANCH:"$(git rev-parse FETCH_HEAD)" UPSTREAM_REMOTE BRANCH
 ```
 
 Then open the pull request (in own-repo mode, `--head BRANCH`):

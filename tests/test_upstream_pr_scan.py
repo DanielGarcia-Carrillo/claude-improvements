@@ -100,6 +100,15 @@ class ScanTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("token\tmerged.txt:2@", result.stdout)
 
+    def test_finds_a_large_file_a_later_commit_removed(self):
+        (self.repo / "dump.bin").write_bytes(os.urandom(1100 * 1024))
+        self.commit("add dump")
+        (self.repo / "dump.bin").unlink()
+        self.commit("remove dump")
+        result = self.scan("main")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("file\tdump.bin\tlarge file", result.stdout)
+
     def test_names_with_tabs_and_submodules_do_not_stop_the_scan(self):
         (self.repo / "tab\tname.txt").write_text("x\n")
         self.git("add", "-A")

@@ -202,16 +202,17 @@ while IFS= read -r -d '' path; do
       ;;
     *) ;;
   esac
-  # Only blobs still at HEAD have a size to check: a submodule's commit may
-  # not be here at all, and a file a later commit removed is reported by name.
-  type=$(git cat-file -t "HEAD:$path" 2>/dev/null || true)
-  if [[ "$type" = blob ]]; then
-    size=$(git cat-file -s "HEAD:$path")
-    if [[ "$size" -gt 1048576 ]]; then
-      report file "$shown" "large file, $((size / 1024)) KiB"
-    fi
-  fi
 done <"$names"
+
+# Every blob the push sends, including one a later commit removed. Submodule
+# commits aren't objects here, so rev-list never lists them.
+git rev-list --objects "$base"..HEAD |
+  git cat-file --batch-check='%(objecttype) %(objectsize) %(rest)' >"$work/objects"
+while read -r type size path; do
+  if [[ "$type" = blob && "$size" -gt 1048576 ]]; then
+    report file "$path" "large file, $((size / 1024)) KiB"
+  fi
+done <"$work/objects"
 
 line_count=$(wc -l <"$records")
 line_count="${line_count//[[:space:]]/}"
