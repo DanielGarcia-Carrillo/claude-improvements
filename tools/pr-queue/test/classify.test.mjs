@@ -437,9 +437,10 @@ test('approved, reviewed and green at head but not merged is stalled', async () 
     assert.equal(held.bucket, 'waiting')
     assert.deepEqual(held.reasons, [`changes requested by ${login}`])
   }
-  // A request on an older commit, or one the reviewer replaced with an approval, doesn't.
+  // New commits don't clear a change request on GitHub, so one on an older commit still holds it.
   const oldAsk = { login: 'co-reviewer', state: 'CHANGES_REQUESTED', commit: OLD }
-  assert.equal(classifyPr(pr({ ...base, opinions: [approval(HEAD), oldAsk] }), ctx({ now })).bucket, 'stalled')
+  assert.equal(classifyPr(pr({ ...base, opinions: [approval(HEAD), oldAsk] }), ctx({ now })).bucket, 'waiting')
+  // A request the reviewer replaced with an approval doesn't.
   const nowOk = { login: 'co-reviewer', state: 'APPROVED', commit: HEAD }
   assert.equal(classifyPr(pr({ ...base, opinions: [approval(HEAD), nowOk] }), ctx({ now })).bucket, 'stalled')
   // A verifier marker naming a hold the queue can't check itself keeps it out; approval and CI gates don't.

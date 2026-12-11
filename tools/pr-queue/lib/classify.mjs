@@ -252,10 +252,11 @@ export function reviewState(pr, ctx) {
   const approvedAtHead = approvedExactly || approvalCarried
   const staleApproval = latestMine?.state === 'APPROVED' && !approvedAtHead
   const changesRequested = latestMine?.state === 'CHANGES_REQUESTED' && shaMatches(latestMine.commit, head)
-  // Anyone else (a person, a review bot, an agent) whose standing opinion at head asks for changes.
-  // Opinions are GitHub's latest approve-or-request per reviewer, so a later comment doesn't clear one.
+  // Anyone else (a person, a review bot, an agent) whose standing opinion asks for changes.
+  // Opinions are GitHub's latest approve-or-request per reviewer: a later comment doesn't clear one,
+  // and neither do new commits, so it holds whatever commit it was on until they approve or it's dismissed.
   const othersRequestingChanges = (pr.opinions || [])
-    .filter((o) => norm(o.login) !== me && o.state === 'CHANGES_REQUESTED' && shaMatches(o.commit, head))
+    .filter((o) => norm(o.login) !== me && o.state === 'CHANGES_REQUESTED')
     .map((o) => o.login)
   const requested = (pr.requested || []).some((l) => norm(l) === me)
 
