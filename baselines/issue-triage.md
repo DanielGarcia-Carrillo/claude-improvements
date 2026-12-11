@@ -4,11 +4,11 @@ Every tracked issue carries three things from the moment it is filed: a type, a 
 
 ## Where work is tracked
 
-- **Private repositories:** Linear, team PER, in the project for that repository (for example "Visual regression testing", "Festival Scheduler", "WSET 2", "Personal Setup"). Ideas that belong to no repository yet go in "Ideating".
+- **Private repositories:** Linear, in the project for that repository. Ideas that belong to no repository yet go in the team's ideas project.
 - **Public repositories:** that repository's GitHub issues, never Linear (see the shared issue-completion guide).
 - **Forks of other people's projects:** the upstream's own process. Nothing here applies to them.
 
-The two systems never refer to each other in public. A public issue, PR, label, milestone or comment names no Linear key, Linear project, Linear URL or private repository. A combined view of both lives only on this Mac (the triage audit and the pr-queue dashboard). A Linear issue may link to a public GitHub issue, since Linear is private.
+The two systems never refer to each other in public. A public issue, PR, label, milestone or comment names no Linear key, Linear project, Linear URL or private repository. A combined view of both stays private (the triage audit and the pr-queue dashboard). A Linear issue may link to a public GitHub issue, since Linear is private.
 
 ## Type
 
@@ -47,7 +47,7 @@ Rules that apply to every type:
 
 The organizing element says what the work is for and roughly when. Priority orders work within it.
 
-- **Linear:** a project, plus either a project milestone or a parent issue (an epic). Issues in "Ideating" need only the project.
+- **Linear:** a project, plus either a project milestone or a parent issue (an epic). Issues in the ideas project need only the project.
 - **GitHub:** a milestone in the repository, or a parent issue (sub-issue). A repository with no milestones yet gets one before its first issue that needs it; prefer an outcome name ("Python template", "Docs refresh") to a date.
 
 ## Recording it
@@ -58,7 +58,7 @@ The organizing element says what the work is for and roughly when. Priority orde
 
 ## Ownership
 
-Set the priority and milestone of issues you file in your own track. On someone else's track (for example the AVRT tracks Codex owns), file with your best judgment and flag the choice to that track's owner; to change an existing issue there, propose the change to the owner instead of making it. A product-direction call (what a milestone contains, which milestone comes next) is Daniel's or the project PM's, not the filing agent's.
+Set the priority and milestone of issues you file in your own track. On someone else's track (for example a track another agent owns), file with your best judgment and flag the choice to that track's owner; to change an existing issue there, propose the change to the owner instead of making it. A product-direction call (what a milestone contains, which milestone comes next) is Daniel's or the project PM's, not the filing agent's.
 
 ## Keeping it complete
 
