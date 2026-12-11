@@ -1,6 +1,7 @@
 # The oldest nextest this config works with. mise.toml pins the exact version;
-# this makes a nextest from outside mise (an older `cargo install`) refuse to
-# run, instead of warning about settings it doesn't know and running without them.
+# this makes a nextest from outside mise (an older `cargo install`, 0.9.55 or
+# later) refuse to run, instead of warning about settings it doesn't know and
+# running without them. Releases before 0.9.55 ignore this table.
 [nextest-version]
 required = "0.9.148"
 
@@ -9,7 +10,7 @@ required = "0.9.148"
 slow-timeout = { period = "30s", terminate-after = 4 }
 
 # Start known slow tests first, so they don't set the run's wall time by
-# starting last. `--final-status-level slow` lists the slowest.
+# starting last. `--final-status-level all` prints every test's duration.
 # [[profile.default.overrides]]
 # filter = "test(=module::slow_test)"
 # priority = 100

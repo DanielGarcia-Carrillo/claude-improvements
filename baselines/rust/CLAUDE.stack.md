@@ -77,10 +77,15 @@ verify gate before handoff; the pre-commit is a fast file check.
 - **Every `cargo build`, `test` or `run` rewrites `target/debug/<bin>`, even
   when nothing changed.** A step that runs that binary beside another cargo
   command can run a file that is being replaced. To run steps in parallel,
-  build once and run the built tests (`cargo nextest list --list-type
-  binaries-only --message-format json`, then `cargo nextest run
-  --binaries-metadata`), and give a build with other features its own
-  `CARGO_TARGET_DIR`.
+  build once and run the built tests, and give a build with other features
+  its own `CARGO_TARGET_DIR`:
+
+  ```bash
+  cargo nextest list --workspace --all-features --locked \
+    --list-type binaries-only --message-format json >target/binaries.json
+  cargo metadata --format-version 1 --all-features --no-deps --locked >target/metadata.json
+  cargo nextest run --binaries-metadata target/binaries.json --cargo-metadata target/metadata.json
+  ```
 - **Advisories run on main and weekly, not on PRs or in `just verify`**, so
   a fresh RUSTSEC entry shows up as a red main build, not on your branch.
   `just deny-all` checks them now.
