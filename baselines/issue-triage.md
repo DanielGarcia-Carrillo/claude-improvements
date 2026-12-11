@@ -54,7 +54,7 @@ The organizing element says what the work is for and roughly when. Priority orde
 
 **Linear.** Set `priority` (1 Urgent, 2 High, 3 Medium, 4 Low), the `project`, and `projectMilestone` or `parentId` in the same call that creates the issue. Add exactly one label from the Type group. Where the team has Triage turned on with a required priority, an issue that lands in Triage cannot leave it without one.
 
-**GitHub.** Apply one `type: …` label and one `priority: …` label (`priority: urgent`, `high`, `medium`, `low`), and set the milestone, in the same `gh issue create` call where possible. Issue forms require a type from whoever files the issue. Reporters do not choose the priority: an issue filed without one gets `needs-triage`, and whoever triages it adds the priority label and removes `needs-triage`. Treat GitHub's default `bug` and `enhancement` labels as `type: bug` and `type: feature` until the issue is relabeled.
+**GitHub.** A repository with only GitHub's default labels has none of these yet, so create them before its first triaged issue, once, with `gh label create 'type: bug'` and so on for each type and priority label and `needs-triage`. Then apply one `type: …` label and one `priority: …` label (`priority: urgent`, `high`, `medium`, `low`), and set the milestone, in the same `gh issue create` call where possible. Issue forms require a type from whoever files the issue. Reporters do not choose the priority: an issue filed without one gets `needs-triage`, and whoever triages it adds the priority label and removes `needs-triage`. Treat GitHub's default `bug` and `enhancement` labels as `type: bug` and `type: feature` until the issue is relabeled.
 
 ## Ownership
 

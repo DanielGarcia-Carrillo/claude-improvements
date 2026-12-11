@@ -51,8 +51,10 @@ Then pick the mode and tell the user which one it is:
 - **Own-repo mode.** The repository is the user's own, is not a fork, and
   is public or meant to become public. Skip step 6. Every other step
   applies as if it were a third party's project: the repository is both
-  FORK and UPSTREAM. If it is private and you can't tell whether it will be
-  public, ask once.
+  FORK and UPSTREAM. Here any push is already a push to the upstream, so
+  **nothing is pushed before the go in step 9**: the user reviews the
+  local branch, and step 10 pushes it. If it is private and you can't tell
+  whether it will be public, ask once.
 - **No fork yet.** The clone is of someone else's project and the user has
   no fork. Ask before creating one (`gh repo fork --remote`), then continue
   in fork mode.
@@ -172,7 +174,8 @@ after: the base commit, then the branch, same steps, same data.
 
 ## 5. Check for private information
 
-Run this before every push, and again on the final description:
+Run this before every push, and on every description before it is posted
+anywhere, the fork draft's included:
 
 ```bash
 bash SKILL_DIR/scripts/scan.sh UPSTREAM_BASE_REF [description.md …]
@@ -182,7 +185,8 @@ bash SKILL_DIR/scripts/scan.sh UPSTREAM_BASE_REF [description.md …]
 `UPSTREAM_BASE_REF` is the upstream's base branch as just fetched, such as
 `upstream/main`; a local copy that is behind makes other people's commits
 look like yours. The script reads
-the lines the branch adds, its commit messages, the author and committer
+the lines each outgoing commit adds (a secret one commit adds and the next
+removes is still pushed), its commit messages, the author and committer
 identities, the changed file names and any files you pass. It reports
 email addresses, phone numbers, token shapes, home-directory paths, agent
 session links and files that don't belong (`.env`, keys, editor and agent
@@ -208,7 +212,8 @@ The draft's base is the fork's copy of the upstream base branch. If that
 copy is behind, the diff shows other people's commits: ask, then
 fast-forward it (`gh repo sync FORK --branch BASE`).
 
-Push the branch to FORK, then open the draft **with the fork named
+Write the draft's body to `draft.md` and run step 5's scan with it. Push
+the branch to FORK, then open the draft **with the fork named
 explicitly**. In a fork's clone, `gh pr create` otherwise targets the
 upstream.
 
@@ -266,12 +271,14 @@ commits, so they can see what changed; steps 3 and 5 run again each time.
 Confirm the squash changed history and nothing else: the tree must match
 the reviewed one except for what the rebase brought in
 (`git diff REVIEWED_SHA HEAD` shows only upstream's changes). Run step 3's
-verification again on the result and update the record. Then push with a
-lease on the commit the user reviewed:
+verification again on the result and update the record. In fork mode, push
+with a lease on the commit the user reviewed:
 
 ```bash
 git push --force-with-lease=BRANCH:REVIEWED_SHA FORK_REMOTE BRANCH
 ```
+
+In own-repo mode, don't push yet: step 10 does, after the go.
 
 ## 8. Write the upstream description
 
@@ -298,7 +305,8 @@ Write it to a file outside the branch.
   asks for (a checkbox, a sentence, a trailer) and nothing more.
 - Reuse the evidence URLs from the fork draft, including ones `pr-images`
   printed. Uploading with `--attach` needs write access, which a
-  contributor doesn't have upstream.
+  contributor doesn't have upstream. Own-repo mode has no fork draft: leave
+  a placeholder where each capture goes, and step 10 fills it in.
 
 Run step 5's scan on the file.
 
@@ -310,8 +318,11 @@ Open the compare view where the user can see it:
 https://github.com/UPSTREAM/compare/BASE...FORK_OWNER:BRANCH?expand=1
 ```
 
-In own-repo mode it is `…/compare/BASE...BRANCH?expand=1`. If the fork's
-name differs from the upstream's, use `FORK_OWNER:FORK_NAME:BRANCH`.
+If the fork's name differs from the upstream's, use
+`FORK_OWNER:FORK_NAME:BRANCH`. In own-repo mode the branch isn't pushed
+yet, so there is no compare view: show the user `git log --stat BASE..HEAD`
+and `git diff UPSTREAM_BASE_REF...HEAD` instead, and the captures as local
+files.
 
 With it, give the user:
 
@@ -328,6 +339,20 @@ they touch.
 
 ## 10. Open the pull request
 
+In own-repo mode, push the branch first. Run step 5's scan once more, then
+push it new, or with a lease on the commit the user saw if the branch
+already exists on the remote:
+
+```bash
+git push -u UPSTREAM_REMOTE BRANCH
+```
+
+```bash
+git push --force-with-lease=BRANCH:REVIEWED_SHA UPSTREAM_REMOTE BRANCH
+```
+
+Then open the pull request (in own-repo mode, `--head BRANCH`):
+
 ```bash
 gh pr create --repo UPSTREAM --base BASE --head FORK_OWNER:BRANCH --title '…' --body-file description.md
 ```
@@ -336,7 +361,8 @@ When `gh` acts as a GitHub App bot, it can't open a pull request on an
 upstream that hasn't installed the app, and it must never fall back to the
 user's own login or SSH key. Then the user opens it from the compare view
 in step 9: give them the title and the description file to paste. In
-own-repo mode the bot can open it.
+own-repo mode the bot can open it, and the evidence goes on now, the way
+step 6 attaches it, in place of the placeholders.
 
 Open it ready for review unless the contract asks for drafts. Leave
 "allow edits by maintainers" on, unless the fork has Actions secrets; then

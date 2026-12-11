@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Scan a contribution for private information before it is pushed anywhere
-# public: the lines the branch adds since BASE, its commit messages, the
-# author and committer identities, the changed file names, and any extra
-# files named (a pull request description, pasted logs).
+# public: the lines each outgoing commit adds since BASE (a secret added in one
+# commit and removed in the next is still pushed), its commit messages, the
+# author and committer identities, every file name those commits touch, and
+# any extra files named (a pull request description, pasted logs).
 #
 # Exit 0 when nothing is found, 1 when something is, 2 when it cannot run.
 # It is a net for the common shapes, not proof that nothing private is there.
@@ -55,17 +56,33 @@ records="$work/records"
 subset="$work/subset"
 hits="$work/hits"
 names="$work/names"
+matched="$work/matched"
 : >"$hits"
 
 # Records are "where<TAB>text", one per line of scanned text.
+# Every file name an outgoing commit adds, changes, copies or renames to, NUL
+# separated so that names with tabs or newlines stay intact.
+git log -z --no-merges --format= --name-only --diff-filter=ACMR "$base"..HEAD |
+  tr -s '\0' | sort -zu >"$names"
+
 {
-  # Added lines only: what the base already holds is not this branch's doing.
-  git -c core.quotePath=false diff --no-color --no-ext-diff -U0 "$base"...HEAD | awk '
+  # Added lines only, commit by commit: what the base already holds is not
+  # this branch's doing, but every outgoing commit is published as it is.
+  git -c core.quotePath=false log --no-merges --reverse --no-color --no-ext-diff \
+    -p -U0 --format='%x01%h' "$base"..HEAD | awk '
+    /^\001/ { sha = substr($0, 2); header = 1; next }
     /^diff --git / { header = 1; next }
     header && /^\+\+\+ / { file = substr($0, 5); sub(/^b\//, "", file); next }
     /^@@ / { header = 0; split($3, part, ","); line = substr(part[1], 2) + 0; next }
-    !header && /^\+/ { printf "%s:%d\t%s\n", file, line, substr($0, 2); line += 1 }
+    !header && /^\+/ { printf "%s:%d@%s\t%s\n", file, line, sha, substr($0, 2); line += 1 }
   '
+
+  # File names are published too, whether or not the file holds text.
+  while IFS= read -r -d '' path; do
+    shown="${path//$'\t'/\\t}"
+    shown="${shown//$'\n'/\\n}"
+    printf 'name\t%s\n' "$shown"
+  done <"$names"
 
   git log --format='%x01%h%n%B' "$base"..HEAD | awk '
     /^\001/ { sha = substr($0, 2); next }
@@ -94,13 +111,16 @@ scan() {
     grep_opts=-Ei
     shopt -s nocasematch
   fi
-  grep "$grep_opts" -- "$re" "$records" >"$subset" || status=$?
+  # Match the text only, never the location, then keep those records whole.
+  cut -f2- "$records" | grep -n "$grep_opts" -- "$re" | cut -d: -f1 >"$matched" || status=$?
   [[ "$status" -le 1 ]] || die "cannot use the $kind pattern: $re"
+  awk 'NR == FNR { want[$1]; next } FNR in want' "$matched" "$records" >"$subset"
   while IFS=$'\t' read -r where text; do
     rest="$text"
     if ! [[ "$rest" =~ $re ]]; then
-      # grep and the shell read the pattern differently: report the line whole.
-      report "$kind" "$where" "${text:0:120}"
+      # grep and the shell read the pattern differently. Never copy the text,
+      # which may hold the secret itself: point at the line instead.
+      report "$kind" "$where" 'matches, but could not be isolated: read this line'
       continue
     fi
     while [[ -n "$rest" && "$rest" =~ $re ]]; do
@@ -145,30 +165,36 @@ while [[ "$index" -lt "$deny_count" ]]; do
 done
 
 # Files that rarely belong in someone else's project.
-git -c core.quotePath=false diff --name-only --diff-filter=AMR "$base"...HEAD >"$names"
 file_count=0
-while IFS= read -r path; do
+while IFS= read -r -d '' path; do
   ((file_count += 1))
+  shown="${path//$'\t'/\\t}"
+  shown="${shown//$'\n'/\\n}"
   name="${path##*/}"
   case "$name" in
     .env.example | .env.sample | .env.template | .env.dist) ;;
     .env | .env.* | *.pem | *.key | *.p12 | *.pfx | id_rsa | id_ed25519)
-      report file "$path" 'looks like credentials or local configuration'
+      report file "$shown" 'looks like credentials or local configuration'
       ;;
     .DS_Store | Thumbs.db | *.log | SESSION.md | NOTES.md | SCRATCH.md | PLAN.md)
-      report file "$path" 'looks like a local or working file'
+      report file "$shown" 'looks like a local or working file'
       ;;
     *) ;;
   esac
   case "/$path" in
     */.claude/* | */.codex/* | */.cursor/* | */.vscode/* | */.idea/*)
-      report file "$path" 'agent or editor folder'
+      report file "$shown" 'agent or editor folder'
       ;;
     *) ;;
   esac
-  size=$(git cat-file -s "HEAD:$path")
-  if [[ "$size" -gt 1048576 ]]; then
-    report file "$path" "large file, $((size / 1024)) KiB"
+  # Only blobs still at HEAD have a size to check: a submodule's commit may
+  # not be here at all, and a file a later commit removed is reported by name.
+  type=$(git cat-file -t "HEAD:$path" 2>/dev/null || true)
+  if [[ "$type" = blob ]]; then
+    size=$(git cat-file -s "HEAD:$path")
+    if [[ "$size" -gt 1048576 ]]; then
+      report file "$shown" "large file, $((size / 1024)) KiB"
+    fi
   fi
 done <"$names"
 
