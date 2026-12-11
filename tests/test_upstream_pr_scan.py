@@ -76,6 +76,30 @@ class ScanTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("deny\tname\tprivate-project", result.stdout)
 
+    def merge_with(self, name, text):
+        self.git("checkout", "-q", "-b", "side")
+        (self.repo / "side.txt").write_text("side\n")
+        self.commit("side")
+        self.git("checkout", "-q", "branch")
+        (self.repo / "topic.txt").write_text("topic\n")
+        self.commit("topic")
+        self.git("merge", "-q", "--no-commit", "--no-ff", "side")
+        (self.repo / name).write_text(text)
+        self.git("add", name)
+        self.git("commit", "-q", "-m", "merge")
+
+    def test_finds_a_name_only_a_merge_adds(self):
+        self.merge_with("private-project.txt", "")
+        result = self.scan("--deny", "private-project", "main")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("deny\tname\tprivate-project", result.stdout)
+
+    def test_finds_a_token_only_a_merge_adds(self):
+        self.merge_with("merged.txt", f"one\n{TOKEN}\n")
+        result = self.scan("main")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("token\tmerged.txt:2@", result.stdout)
+
     def test_names_with_tabs_and_submodules_do_not_stop_the_scan(self):
         (self.repo / "tab\tname.txt").write_text("x\n")
         self.git("add", "-A")

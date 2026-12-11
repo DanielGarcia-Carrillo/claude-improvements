@@ -61,20 +61,35 @@ matched="$work/matched"
 
 # Records are "where<TAB>text", one per line of scanned text.
 # Every file name an outgoing commit adds, changes, copies or renames to, NUL
-# separated so that names with tabs or newlines stay intact.
-git log -z --no-merges --format= --name-only --diff-filter=ACMR "$base"..HEAD |
+# separated so that names with tabs or newlines stay intact. A merge counts
+# for what it holds that none of its parents did.
+git log -z --diff-merges=dense-combined --format= --name-only --diff-filter=ACMR "$base"..HEAD |
   tr -s '\0' | sort -zu >"$names"
 
 {
   # Added lines only, commit by commit: what the base already holds is not
-  # this branch's doing, but every outgoing commit is published as it is.
-  git -c core.quotePath=false log --no-merges --reverse --no-color --no-ext-diff \
+  # this branch's doing, but every outgoing commit is published as it is. A
+  # merge's combined diff has one marker column per parent: a line is the
+  # merge's own when a column says + and none says -.
+  git -c core.quotePath=false log --diff-merges=dense-combined --reverse --no-color --no-ext-diff \
     -p -U0 --format='%x01%h' "$base"..HEAD | awk '
     /^\001/ { sha = substr($0, 2); header = 1; next }
-    /^diff --git / { header = 1; next }
+    /^diff --(git|cc|combined) / { header = 1; next }
     header && /^\+\+\+ / { file = substr($0, 5); sub(/^b\//, "", file); next }
-    /^@@ / { header = 0; split($3, part, ","); line = substr(part[1], 2) + 0; next }
-    !header && /^\+/ { printf "%s:%d@%s\t%s\n", file, line, sha, substr($0, 2); line += 1 }
+    /^@@+ / {
+      header = 0
+      match($0, /^@+/)
+      cols = RLENGTH - 1
+      for (i = 2; i <= NF; i++) if ($i ~ /^\+/) { split($i, part, ","); line = substr(part[1], 2) + 0; break }
+      next
+    }
+    !header && /^\\/ { next }
+    !header {
+      mark = substr($0, 1, cols)
+      if (mark ~ /-/) next
+      if (mark ~ /\+/) printf "%s:%d@%s\t%s\n", file, line, sha, substr($0, cols + 1)
+      line += 1
+    }
   '
 
   # File names are published too, whether or not the file holds text.
