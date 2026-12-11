@@ -443,7 +443,7 @@ class PrWatchTests(unittest.TestCase):
     def test_event_lines(self):
         self.write_inbox("t1", [
             {"pr": "o/r#1", "type": "comment", "actor": "alice", "outsider": True,
-             "text": "two\nlines‮and\u0007 controls", "url": "https://x/1"},
+             "text": "two\nlines\u202eand\u0007 controls", "url": "https://x/1"},
             {"pr": "o/r#1", "type": "ci_passed", "text": "at aaaaaaaa", "url": "https://x/checks"},
             {"pr": "o/r#1", "type": "merged"},
         ])
