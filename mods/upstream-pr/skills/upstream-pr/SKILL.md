@@ -322,7 +322,10 @@ If the fork's name differs from the upstream's, use
 `FORK_OWNER:FORK_NAME:BRANCH`. In own-repo mode the branch isn't pushed
 yet, so there is no compare view: show the user `git log --stat BASE..HEAD`
 and `git diff UPSTREAM_BASE_REF...HEAD` instead, and the captures as local
-files.
+files. If BRANCH already exists on the remote, fetch it now, note its tip
+as **REMOTE_TIP**, and show the user any commits on it that the local
+branch lacks (`git log HEAD..REMOTE_TIP`), since the push will replace
+them.
 
 With it, give the user:
 
@@ -347,12 +350,12 @@ branch is pushed plainly:
 git push -u UPSTREAM_REMOTE BRANCH
 ```
 
-If the branch already exists on the remote, fetch it and lease on the tip
-you fetched, so a push someone else made since is refused, not overwritten:
+If the branch already exists on the remote, lease on REMOTE_TIP, the tip
+the user saw in step 9, so anything pushed since is refused, not
+overwritten. If the push is refused, fetch again and go back to step 9:
 
 ```bash
-git fetch UPSTREAM_REMOTE BRANCH
-git push --force-with-lease=BRANCH:"$(git rev-parse FETCH_HEAD)" UPSTREAM_REMOTE BRANCH
+git push --force-with-lease=BRANCH:REMOTE_TIP UPSTREAM_REMOTE BRANCH
 ```
 
 Then open the pull request (in own-repo mode, `--head BRANCH`):
