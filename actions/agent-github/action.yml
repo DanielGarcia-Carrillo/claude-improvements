@@ -1,0 +1,111 @@
+# Make one GitHub REST or GraphQL call as the dgc-agent GitHub App.
+#
+# Claude Code cloud sessions can't hold the app's token: their network proxy
+# replaces any GitHub token with the owner's own. So a session dispatches its
+# repository's thin `agent-github` workflow, which calls this action, and the
+# call runs here, on GitHub, as dgc-agent[bot]. tools/agent-github/relay in
+# this repository is the client.
+#
+# The token is scoped to the calling repository, and a REST path must name it,
+# so a run can only act on the repository whose workflow it is. The response is
+# reported as a job annotation, which the client reads back with the REST API:
+# the whole JSON when it is small, or its identifying fields.
+name: Call GitHub as dgc-agent
+description: Make one GitHub API call as the dgc-agent GitHub App, scoped to the calling repository.
+inputs:
+  private-key:
+    description: The dgc-agent app's private key (a secret).
+    required: true
+  client-id:
+    description: The dgc-agent app's Client ID (not secret).
+    default: Iv23liVUYprNe9D2U9VP
+  method:
+    description: GET, POST, PATCH, PUT or DELETE.
+    required: true
+  path:
+    description: A REST path under repos/<this repository>/, or `graphql`.
+    required: true
+  body:
+    description: The request body as JSON, or empty for none.
+    default: ""
+outputs:
+  response:
+    description: The response body, as compact JSON.
+    value: ${{ steps.call.outputs.response }}
+runs:
+  using: composite
+  steps:
+    - name: Check the request names this repository
+      shell: bash
+      env:
+        METHOD: ${{ inputs.method }}
+        API_PATH: ${{ inputs.path }}
+        BODY: ${{ inputs.body }}
+      run: |
+        case "$METHOD" in
+          GET | POST | PATCH | PUT | DELETE) ;;
+          *)
+            echo "::error title=agent-github::method must be GET, POST, PATCH, PUT or DELETE, not '$METHOD'"
+            exit 1
+            ;;
+        esac
+        path=${API_PATH#/}
+        if [[ $path != graphql && $path != "repos/$GITHUB_REPOSITORY/"* ]]; then
+          echo "::error title=agent-github::path must start with repos/$GITHUB_REPOSITORY/ or be graphql, not '$path'"
+          exit 1
+        fi
+        if [[ $path == *..* ]]; then
+          echo "::error title=agent-github::path must not contain '..'"
+          exit 1
+        fi
+        if [[ -n $BODY ]] && ! jq -e . >/dev/null <<<"$BODY"; then
+          echo "::error title=agent-github::body is not valid JSON"
+          exit 1
+        fi
+    - name: Mint a dgc-agent token for this repository
+      id: token
+      uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      with:
+        client-id: ${{ inputs.client-id }}
+        private-key: ${{ inputs.private-key }}
+    - name: Call GitHub as dgc-agent
+      id: call
+      shell: bash
+      env:
+        GH_TOKEN: ${{ steps.token.outputs.token }}
+        METHOD: ${{ inputs.method }}
+        API_PATH: ${{ inputs.path }}
+        BODY: ${{ inputs.body }}
+      run: |
+        # Annotation text escapes %, CR and LF; jq -c leaves no raw newlines.
+        annotate() {
+          local text=${2//%/%25}
+          text=${text//$'\r'/%0D}
+          text=${text//$'\n'/%0A}
+          echo "::$1 title=agent-github response::$text"
+        }
+        args=(api --method "$METHOD" "${API_PATH#/}" --include)
+        status=0
+        if [[ -n $BODY ]]; then
+          raw=$(gh "${args[@]}" --input - <<<"$BODY" 2>/dev/null) || status=$?
+        else
+          raw=$(gh "${args[@]}" 2>/dev/null) || status=$?
+        fi
+        # --include puts the HTTP status line and headers before the body.
+        http=$(head -n 1 <<<"$raw" | awk '{print $2}')
+        body=$(awk 'f; /^\r?$/ { f = 1 }' <<<"$raw")
+        response=$(jq -c . <<<"$body" 2>/dev/null || jq -cn --arg text "$body" '$text')
+        if ((${#response} > 3000)); then
+          # Keep what a caller needs to find the object again.
+          response=$(jq -c 'if type == "object" then {id, number, node_id, html_url, url, state, message, truncated: true} else {truncated: true} end' <<<"$response")
+        fi
+        {
+          echo "response<<AGENT_GITHUB_EOF"
+          echo "$response"
+          echo "AGENT_GITHUB_EOF"
+        } >>"$GITHUB_OUTPUT"
+        if ((status != 0)); then
+          annotate error "HTTP ${http:-?} $response"
+          exit 1
+        fi
+        annotate notice "HTTP $http $response"

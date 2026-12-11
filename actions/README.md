@@ -7,6 +7,7 @@ project takes it by moving one pin.
 | Action | What it does |
 |---|---|
 | [`playwright`](playwright/action.yml) | Installs Playwright's browsers and their Ubuntu packages, reusing the calling repository's cached browsers and `.deb`s from main, and bounds the install time |
+| [`agent-github`](agent-github/README.md) | Makes one GitHub API call as the dgc-agent app, dispatched by a session that can't hold its token |
 
 ## Using one
 

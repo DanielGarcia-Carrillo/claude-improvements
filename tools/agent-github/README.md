@@ -9,6 +9,7 @@ agent session, so pull requests, reviews and comments show up as
 | `gh-app-token` | Signs a JWT with the app's private key and prints an installation token, cached until 10 minutes before it expires. |
 | `gh` | Runs the real `gh` with that token when `AGENT_GITHUB_APP` is set, and plain `gh` otherwise. |
 | `git-credential-agent` | A Git credential helper that answers for `github.com` with that token. |
+| `relay` | Makes one call as the bot through the repository's agent-github workflow, for sessions that can't hold the token. |
 
 ## Installing on a machine
 
@@ -33,6 +34,8 @@ They need `bash`, `curl`, `jq` and `openssl`, and run on macOS and Linux.
 
 A cloud session's network proxy authenticates GitHub requests with the
 owner's connected GitHub account and replaces any token a command sends, so
-these scripts can't make a cloud session act as the bot. Cloud sessions get
-the guides and skills from [`tools/cloud-setup.sh`](../cloud-setup.sh)
-instead, and need a separate route for bot authorship.
+these scripts can't make a cloud session act as the bot. A cloud session uses
+`relay` instead, which dispatches the repository's
+[agent-github workflow](../../actions/agent-github/README.md) so the call runs
+on GitHub as the bot. It gets the guides and skills from
+[`tools/cloud-setup.sh`](../cloud-setup.sh).
