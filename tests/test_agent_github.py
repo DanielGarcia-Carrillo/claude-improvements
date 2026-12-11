@@ -116,6 +116,37 @@ class AgentTokenTest(unittest.TestCase):
 
 
 RELAY = ROOT / "tools/agent-github/relay"
+CHECK = ROOT / "actions/agent-github/check-request.sh"
+
+
+class CheckRequestTest(unittest.TestCase):
+    def check(self, method, path, body=""):
+        env = {**os.environ, "METHOD": method, "API_PATH": path, "BODY": body, "GITHUB_REPOSITORY": "o/r"}
+        return subprocess.run([str(CHECK)], env=env, capture_output=True, text=True)
+
+    def test_accepts_this_repository_compare_paths_and_graphql(self):
+        for method, path in [
+            ("POST", "repos/o/r/pulls"),
+            ("GET", "repos/o/r/compare/main...feature"),
+            ("GET", "/repos/o/r/pulls?q=a..b"),
+            ("POST", "graphql"),
+        ]:
+            result = self.check(method, path, '{"a": 1}')
+            self.assertEqual(result.returncode, 0, (path, result.stdout))
+
+    def test_refuses_other_repositories_traversal_bad_methods_and_bodies(self):
+        for method, path, body, message in [
+            ("GET", "repos/o/other/pulls", "", "must start with repos/o/r/"),
+            ("GET", "repos/o/r/../other/pulls", "", "segments"),
+            ("GET", "repos/o/r/./pulls", "", "segments"),
+            ("GET", "repos/o/r/pulls/..", "", "segments"),
+            ("HEAD", "repos/o/r/pulls", "", "method must be"),
+            ("POST", "repos/o/r/pulls", "not json", "not valid JSON"),
+        ]:
+            result = self.check(method, path, body)
+            self.assertEqual(result.returncode, 1, path)
+            self.assertIn("::error title=agent-github::", result.stdout)
+            self.assertIn(message, result.stdout, path)
 
 # A fake gh that answers the calls relay makes, logs each call, and applies
 # --jq with the real jq. FAKE_CONCLUSION and FAKE_DETAILS steer it.

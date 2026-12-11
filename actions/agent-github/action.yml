@@ -42,28 +42,7 @@ runs:
         API_PATH: ${{ inputs.path }}
         BODY: ${{ inputs.body }}
       run: |
-        case "$METHOD" in
-          GET | POST | PATCH | PUT | DELETE) ;;
-          *)
-            echo "::error title=agent-github::method must be GET, POST, PATCH, PUT or DELETE, not '$METHOD'"
-            exit 1
-            ;;
-        esac
-        path=${API_PATH#/}
-        if [[ $path != graphql && $path != "repos/$GITHUB_REPOSITORY/"* ]]; then
-          echo "::error title=agent-github::path must start with repos/$GITHUB_REPOSITORY/ or be graphql, not '$path'"
-          exit 1
-        fi
-        # A compare path's BASE...HEAD is fine; a ".." path segment is not.
-        segments=${path%%\?*}
-        if [[ /$segments/ == */../* || /$segments/ == */./* ]]; then
-          echo "::error title=agent-github::path must not contain '.' or '..' segments"
-          exit 1
-        fi
-        if [[ -n $BODY ]] && ! jq -e . >/dev/null <<<"$BODY"; then
-          echo "::error title=agent-github::body is not valid JSON"
-          exit 1
-        fi
+        "$GITHUB_ACTION_PATH/check-request.sh"
     - name: Mint a dgc-agent token for this repository
       id: token
       uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
