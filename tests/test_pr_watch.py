@@ -35,7 +35,7 @@ OLD = "2020-01-01T00:00:00Z"
 # and never writes the data file, so it can't undo a change the test makes
 # while the daemon runs.
 FAKE_GH = r"""
-import json, os, re, sys
+import json, os, re, sys, time
 
 DATA = sys.argv.pop(1)
 with open(DATA) as f:
@@ -59,6 +59,8 @@ def answer(body, code=0):
 if "pullRequests(" in query:
     owner, name = re.search(r'repository\(owner: "([^"]+)", name: "([^"]+)"\)', query).groups()
     repo = f"{owner}/{name}".lower()
+    if repo in data.get("slow_repos", []):
+        time.sleep(1.5)
     if repo in data.get("unreadable_repos", []):
         answer({"data": {"repository": None}, "errors": [{"type": "NOT_FOUND", "path": ["repository"], "message": "Could not resolve to a Repository"}]}, 1)
     nodes = [
@@ -74,7 +76,12 @@ for alias, owner, name, number in re.findall(
 ):
     if int(number) > 2147483647:
         answer({"errors": [{"message": f"Argument 'number' on Field 'pullRequest' has an invalid value ({number})."}]}, 1)
-    pr = data["prs"].get(f"{owner}/{name}#{number}".lower())
+    key = f"{owner}/{name}#{number}".lower()
+    if key in data.get("broken_prs", []):
+        out[alias] = {"pullRequest": None}
+        errors.append({"type": "INTERNAL", "path": [alias, "pullRequest"], "message": "Something went wrong"})
+        continue
+    pr = data["prs"].get(key)
     out[alias] = {"pullRequest": pr}
     if pr is None:
         errors.append({"type": "NOT_FOUND", "path": [alias, "pullRequest"], "message": "Could not resolve to a PullRequest"})
@@ -112,7 +119,8 @@ def review(rid, login, state, body, assoc="COLLABORATOR", bot=False):
     }
 
 
-def check(name, conclusion="SUCCESS", status="COMPLETED", workflow=1):
+def check(name, conclusion="SUCCESS", status="COMPLETED", workflow=1, run=None, created=OLD):
+    """A check run in workflow run `run` (by default one per workflow), created at `created`."""
     return {
         "__typename": "CheckRun",
         "name": name,
@@ -122,8 +130,8 @@ def check(name, conclusion="SUCCESS", status="COMPLETED", workflow=1):
         "completedAt": OLD,
         "checkSuite": {
             "workflowRun": {
-                "databaseId": workflow,
-                "createdAt": OLD,
+                "databaseId": run if run is not None else workflow,
+                "createdAt": created,
                 "workflow": {"databaseId": workflow, "name": f"wf{workflow}"},
             }
         },
@@ -131,7 +139,7 @@ def check(name, conclusion="SUCCESS", status="COMPLETED", workflow=1):
 
 
 def pull(owner_repo, number, *, state="OPEN", draft=False, checks=None, more_checks=False,
-         comments=(), reviews=(), threads=(), author="dgc-agent"):
+         comments=(), reviews=(), threads=(), author="dgc-agent", ready_at=None):
     return {
         "number": number,
         "url": f"https://github.com/{owner_repo}/pull/{number}",
@@ -141,7 +149,7 @@ def pull(owner_repo, number, *, state="OPEN", draft=False, checks=None, more_che
         "mergeable": "MERGEABLE",
         "headRefOid": "a" * 40,
         "author": {"login": author},
-        "timelineItems": {"nodes": []},
+        "timelineItems": {"nodes": [{"createdAt": ready_at}] if ready_at else []},
         "reviews": {"nodes": list(reviews)},
         "comments": {"nodes": list(comments)},
         "reviewThreads": {
@@ -311,9 +319,11 @@ class PrWatchTests(unittest.TestCase):
     def test_wait_rejects_a_bad_duration(self):
         self.set_pr("owner/repo", 5)
         self.assertEqual(self.run_pr_watch("add", "--as", "t1", "owner/repo#5").returncode, 0)
-        r = self.run_pr_watch("wait", "--as", "t1", "--timeout", "5x")
-        self.assertEqual(r.returncode, 2)
-        self.assertIn("bad duration 5x", r.stderr)
+        for bad in ["5x", "9" * 309 + "s"]:
+            with self.subTest(bad=bad[:8]):
+                r = self.run_pr_watch("wait", "--as", "t1", "--timeout", bad)
+                self.assertEqual(r.returncode, 2)
+                self.assertIn("bad duration", r.stderr)
 
     def test_subscriber_name_comes_from_the_session_environment(self):
         for env, name in [
@@ -438,6 +448,38 @@ class PrWatchTests(unittest.TestCase):
         r = self.run_pr_watch("inbox", "--as", "t1")
         self.assertNotIn("already seen", r.stdout)
 
+    def test_add_changes_nothing_when_a_reference_is_bad(self):
+        self.run_pr_watch("add", "--as", "t1", "--repo", "owner/repo", "--author", "alice")
+        r = self.run_pr_watch("add", "--as", "t1", "--repo", "owner/repo", "--author", "bob", "not-a-pr")
+        self.assertEqual(r.returncode, 2)
+        sub = json.loads((self.state / "subs/t1/repo~owner~repo.json").read_text())
+        self.assertEqual(sub["authors"], ["alice"])
+
+    def test_ci_counts_only_the_newest_run_of_each_workflow(self):
+        older, newer = OLD, "2021-01-01T00:00:00Z"
+        self.set_pr("owner/repo", 1, checks=[
+            check("build", "CANCELLED", run=11, created=older),
+            check("build", "SUCCESS", run=12, created=newer),
+        ])
+        self.set_pr("owner/repo", 2, checks=[
+            check("build", "SUCCESS", run=21, created=older),
+            check("build", "FAILURE", run=22, created=newer),
+            check("lint", "SUCCESS", workflow=2, run=23, created=older),
+        ])
+        r = self.run_pr_watch("add", "--as", "t1", "owner/repo#1", "owner/repo#2")
+        self.assertIn("watching owner/repo#1 (now: CI success,", r.stdout)
+        self.assertIn("watching owner/repo#2 (now: CI failure,", r.stdout)
+
+    def test_ci_waits_for_new_runs_after_a_pr_is_marked_ready(self):
+        # Runs created before the PR was marked ready read as pending for ten minutes.
+        self.set_pr("owner/repo", 1, ready_at=now(-60), checks=[check("build", created=now(-120))])
+        self.set_pr("owner/repo", 2, ready_at=now(-660), checks=[check("build", created=now(-720))])
+        self.set_pr("owner/repo", 3, ready_at=now(-60), checks=[check("build", created=now(-30))])
+        r = self.run_pr_watch("add", "--as", "t1", "owner/repo#1", "owner/repo#2", "owner/repo#3")
+        self.assertIn("watching owner/repo#1 (now: CI pending,", r.stdout)
+        self.assertIn("watching owner/repo#2 (now: CI success,", r.stdout)
+        self.assertIn("watching owner/repo#3 (now: CI success,", r.stdout)
+
     # ---------- events ----------
 
     def test_event_lines(self):
@@ -484,6 +526,19 @@ class PrWatchTests(unittest.TestCase):
         r = self.run_pr_watch("wait", "--as", "t1", "--timeout", "1s", "--json")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(json.loads(r.stdout), {"note": json.loads(r.stdout)["note"], "events": [], "timedOut": True})
+
+    def test_wait_takes_no_events_that_arrive_after_its_timeout(self):
+        self.set_pr("owner/repo", 5)
+        self.run_pr_watch("add", "--as", "t1", "owner/repo#5")
+        waiter = subprocess.Popen(
+            [NODE, str(SCRIPT), "wait", "--as", "t1", "--timeout", "1s", "--json"],
+            env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        )
+        time.sleep(1.6)
+        self.write_inbox("t1", [{"pr": "owner/repo#5", "type": "comment", "actor": "a", "text": "late"}])
+        out, err = waiter.communicate(timeout=20)
+        self.assertEqual(json.loads(out)["timedOut"], True, out + err)
+        self.assertEqual(len(list((self.state / "inbox/t1").glob("*.json"))), 1)
 
     def test_daemon_delivers_reviews_comments_and_ci(self):
         self.set_pr("owner/repo", 5, comments=[comment("c0", "alice", "before subscribing", at=OLD)],
@@ -540,6 +595,38 @@ class PrWatchTests(unittest.TestCase):
         self.set_pr("owner/repo", 5, comments=[comment("c1", "alice", "still heard")])
         out = self.wait_for_events("still heard", "owner/gone watcher_error")
         self.assertIn("listing this repo's open PRs failed 3 times in a row: Could not resolve to a Repository", out)
+
+    def test_daemon_beats_between_slow_repository_listings(self):
+        self.data["slow_repos"] = ["owner/slow1", "owner/slow2"]
+        self.save()
+        self.run_pr_watch("add", "--as", "t1", "--repo", "owner/slow1")
+        self.run_pr_watch("add", "--as", "t1", "--repo", "owner/slow2")
+
+        def beat_while_polling():
+            try:
+                return json.loads((self.state / "daemon.json").read_text()).get("polling") is True
+            except (OSError, ValueError):
+                return False
+
+        self.assertEqual(self.run_pr_watch("inbox", "--as", "t1").returncode, 0)
+        self.wait_until(beat_while_polling, "a heartbeat between listings")
+
+    def test_prs_found_through_a_repo_are_kept_while_it_cant_be_listed(self):
+        self.data["broken_prs"] = ["owner/repo#1"]
+        self.set_pr("owner/repo", 1, author="alice")
+        self.run_pr_watch("add", "--as", "t1", "--repo", "owner/repo", "--author", "alice")
+
+        def tracked():
+            try:
+                return "pr~owner~repo~1" in json.loads((self.state / "state.json").read_text())["prs"]
+            except (OSError, ValueError, KeyError):
+                return False
+
+        self.wait_until(tracked, "discovery of the PR")
+        self.data["broken_prs"] = []
+        self.data["unreadable_repos"] = ["owner/repo"]
+        self.set_pr("owner/repo", 1, author="alice", comments=[comment("c1", "carol", "read at last")])
+        self.wait_for_events("read at last")
 
     def test_repository_subscriptions_find_prs_by_author(self):
         self.set_pr("owner/repo", 1, author="alice")

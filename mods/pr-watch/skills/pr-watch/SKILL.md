@@ -59,8 +59,9 @@ pr-watch inbox                        # print pending events without waiting (Co
 - **Exit codes:** 0 for events, a timeout, or "a wait is already running"; 2 for a usage error;
   3 when the session has no subscriptions. Don't re-arm after the output says no subscriptions
   remain.
-- **What you see:** a session only gets comments made after it subscribed. `add` prints each
-  PR's current CI and merge state, so read the PR once when you subscribe.
+- **What you see:** a session gets comments made after it subscribed, and ones made up to two
+  minutes before (an allowance for clock skew). `add` prints each PR's current CI and merge
+  state, so read the PR once when you subscribe.
 
 ## Events
 
@@ -83,8 +84,9 @@ object, `{note, events}`, plus `timedOut`, `alreadyRunning`, `noSubscriptions`,
 
 What wakes a session and what doesn't:
 - **Never wakes it:** content written by agents. That is anything from `dgc-agent[bot]`, or any
-  text carrying the 🤖 attribution line, a `**Verify <sha>` header or an agent
-  `Co-Authored-By`, even when posted from Daniel's account. Also never: GitHub Actions,
+  text carrying the 🤖 attribution line or a `**Verify <sha>` header, even when posted from
+  Daniel's account. An agent `Co-Authored-By` trailer alone doesn't count, since people quote
+  them. Also never: GitHub Actions,
   Dependabot and Linear's linkback bot. Add more logins to `ignore` in
   `~/.local/state/pr-watch/config.json` (`{"ignore": ["some-bot"]}`), which the daemon re-reads
   on every poll.

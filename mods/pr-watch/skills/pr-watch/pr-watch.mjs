@@ -662,6 +662,9 @@ function pollOnce(state, onBatch) {
         for (const who of new Set(subs.filter((s) => s.kind === "repo" && repoKey(s) === repoKey(r)).map((s) => s.subscriber)))
           delivered += deliver(who, [{ pr: name, type: "watcher_error", text: `listing this repo's open PRs failed ${n} times in a row: ${e.message}`, at: new Date().toISOString() }]);
       continue;
+    } finally {
+      // Each listing can take up to gh's 90-second timeout; beat so waits don't think the daemon hung.
+      onBatch?.();
     }
     delete state.repoErrors[repoKey(r)];
     for (const n of open) {
@@ -671,9 +674,10 @@ function pollOnce(state, onBatch) {
       state.prs[prKey(p)] = { ...p, ...(state.prs[prKey(p)] || {}), viaRepo: true };
     }
   }
-  // Keep following PRs found through a repo subscription until their merge or close is seen.
+  // Keep following PRs found through a repo subscription until their merge or close is seen,
+  // including ones whose first read hasn't succeeded yet (no state), while the repo can't be listed.
   for (const [key, st] of Object.entries(state.prs))
-    if (st.viaRepo && st.state === "OPEN" && !st.untracked && repos.has(repoKey(st))) targets.set(key, { owner: st.owner, repo: st.repo, number: st.number });
+    if (st.viaRepo && (st.state === "OPEN" || !st.state) && !st.untracked && repos.has(repoKey(st))) targets.set(key, { owner: st.owner, repo: st.repo, number: st.number });
   // PRs nobody follows any more keep their seen ids for a while, so a re-subscription or a
   // reopened PR doesn't replay old comments; their CI/merge state starts over, though.
   for (const [key, st] of Object.entries(state.prs)) {
@@ -879,13 +883,14 @@ function cmdAdd(flags) {
   const since = new Date().toISOString();
   const added = [];
   if (flags.author.length && !flags.repo) die("pr-watch add: --author only goes with --repo");
-  if (flags.repo) {
-    const r = parseRepo(flags.repo);
+  // Parse every reference before writing anything, so a bad one changes no subscription.
+  const r = flags.repo ? parseRepo(flags.repo) : null;
+  const prs = flags._.map(parsePr);
+  if (r) {
     const file = path.join(dir, `${repoKey(r)}.json`);
     writeAtomic(file, JSON.stringify({ kind: "repo", ...r, authors: flags.author, since: readJson(file, {}).since || since }));
     added.push(`${r.owner}/${r.repo} (${flags.author.length ? `PRs by ${flags.author.join(", ")}` : "all PRs"})`);
   }
-  const prs = flags._.map(parsePr);
   if (!prs.length && !flags.repo) die("pr-watch add: give PRs (URL, owner/repo#123 or 123) or --repo owner/repo [--author login]");
   let details = new Map();
   try {
@@ -1037,7 +1042,7 @@ async function cmdWait(flags) {
     }
     if (Date.now() > deadline)
       return printEvents([], flags, { timedOut: true }, `pr-watch: no events within ${flags.timeout}; run it again to keep waiting.`);
-    await sleep(3000);
+    await sleep(Math.min(3000, deadline - Date.now()));
   }
 }
 
@@ -1062,8 +1067,9 @@ function cmdInbox(flags) {
 
 function parseDuration(s) {
   const m = String(s).match(/^(\d+)([smh]?)$/);
-  if (!m) die(`pr-watch: bad duration ${s} (use 90s, 30m or 2h)`);
-  return Number(m[1]) * { "": 1000, s: 1000, m: 60_000, h: 3_600_000 }[m[2]];
+  const ms = m ? Number(m[1]) * { "": 1000, s: 1000, m: 60_000, h: 3_600_000 }[m[2]] : NaN;
+  if (!Number.isSafeInteger(ms)) die(`pr-watch: bad duration ${s} (use 90s, 30m or 2h)`);
+  return ms;
 }
 
 const USAGE = `pr-watch: one shared GitHub PR watcher for all agent sessions (see SKILL.md)
