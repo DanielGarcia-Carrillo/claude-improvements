@@ -859,6 +859,22 @@ class PrWatchTests(unittest.TestCase):
         out = self.wait_for_events("closed")
         self.assertIn("owner/repo#5 closed https://github.com/owner/repo/pull/5", out)
 
+    def test_an_incomplete_first_read_doesnt_revive_an_old_ci_result(self):
+        key = "pr~owner~repo~5"
+        # Before nobody followed it, the daemon saw this head fail.
+        self.state.mkdir(parents=True)
+        (self.state / "state.json").write_text(json.dumps({"prs": {key: {
+            "owner": "owner", "repo": "repo", "number": 5, "seen": [], "state": "OPEN",
+            "head": "a" * 40, "ciLast": "failure", "mergeable": "MERGEABLE",
+            "untracked": True, "lastSeenAt": int(time.time() * 1000),
+        }}}))
+        self.set_pr("owner/repo", 5, more_checks=True, checks=[check("build", "FAILURE")])
+        self.assertIn("now: CI pending", self.run_pr_watch("add", "--as", "t1", "owner/repo#5").stdout)
+        self.wait_until(lambda: not self.pr_state(key).get("untracked"), "the first read")
+        self.assertEqual(self.pr_state(key)["ciLast"], "pending")
+        self.set_pr("owner/repo", 5, checks=[check("build", "FAILURE")])
+        self.wait_for_events("ci_failed")
+
     def test_a_partial_first_read_records_no_ci_result(self):
         key = "pr~owner~repo~1"
         # The partial read lacks the commits, and with them the checks.
@@ -892,6 +908,26 @@ class PrWatchTests(unittest.TestCase):
         self.assertIn("watching owner/repo#5", self.run_pr_watch("add", "--as", "t1", "owner/repo#5").stdout)
         self.wait_until(lambda: self.pr_state(key).get("state") == "CLOSED", "the poll to finish")
         self.assertEqual(self.subs(), [f"{key}.json"])
+        # The older read's close doesn't reach the new subscription either.
+        self.poll_once(key)
+        r = self.run_pr_watch("wait", "--as", "t1", "--timeout", "1s")
+        self.assertNotIn("closed", r.stdout)
+        self.assertEqual(self.subs(), [f"{key}.json"])
+
+    def test_ci_that_finishes_while_a_session_subscribes_during_a_read_still_wakes_it(self):
+        key = "pr~owner~repo~5"
+        self.set_pr("owner/repo", 5, checks=[check("build", status="IN_PROGRESS")])
+        self.run_pr_watch("add", "--as", "t0", "owner/repo#5")
+        self.wait_until(self.polled(key), "the first poll")
+        self.data["daemon_delay"] = {"before": 3}
+        self.save()
+        started = self.daemon_phases().count("start")
+        self.poke()
+        self.wait_until(lambda: self.daemon_phases().count("start") > started, "the daemon's read")
+        self.assertIn("now: CI pending", self.run_pr_watch("add", "--as", "t1", "owner/repo#5").stdout)
+        self.data["daemon_delay"] = {}
+        self.set_pr("owner/repo", 5)  # CI passes before the daemon reads
+        self.wait_for_events("ci_passed")
 
     # ---------- locks and claims ----------
 

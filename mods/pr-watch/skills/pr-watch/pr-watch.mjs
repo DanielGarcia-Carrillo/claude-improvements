@@ -662,7 +662,8 @@ function diffPr(prev, pr, name, ignored, firstState) {
     head: pr.headRefOid,
     // An incomplete rollup keeps the last complete result for this head, so the next complete
     // read is compared with that and doesn't repeat it.
-    ciLast: ci.incomplete ? (st.head === pr.headRefOid ? st.ciLast : "pending") : ci.status,
+    // A first observation starts over, so it doesn't revive a result from before.
+    ciLast: ci.incomplete ? (!firstState && st.head === pr.headRefOid ? st.ciLast : "pending") : ci.status,
     mergeable: pr.mergeable === "UNKNOWN" ? st.mergeable : pr.mergeable,
     state: pr.state,
     author: pr.author?.login,
@@ -766,6 +767,8 @@ function pollOnce(state, onBatch) {
   // while GitHub was being read still gets what the reads found, before its ids count as seen.
   // Only subscriptions that existed before the reads, and are unchanged, are ended below.
   const routing = loadSubs();
+  const subId = (s) => `${s.file}\0${s.raw}`;
+  const before = new Set(subs.map(subId));
   for (const [key, p] of targets) {
     guard();
     const res = details.get(key);
@@ -820,17 +823,31 @@ function pollOnce(state, onBatch) {
       next.warnedChecks = true;
     } else next.warnedChecks = prev?.warnedChecks;
     const complete = !res.partial;
+    // Subscriptions whose `add` baseline a complete read has already been compared with.
+    const compared = new Set(prev?.compared || []);
+    next.compared = [];
     for (const [who, list] of bySubscriber) {
       const since = Math.min(...list.map((s) => Date.parse(s.since || 0))) - SINCE_SLACK;
       const mine = itemEvents.filter((e) => Date.parse(e.at) >= since);
-      // On a first observation, compare with what `add` saw, so a change between the two
-      // (CI finishing, say) still produces its event.
-      const baseline = firstState && complete ? list.find((s) => s.kind === "pr" && s.baseline)?.baseline : null;
-      if (baseline) mine.push(...stateChanges(baseline, pr, name, ci));
-      else mine.push(...stateEvents);
-      // A PR that merged or closed before the daemon first saw it still ends its subscription.
-      if (!baseline && firstState && complete && pr.state !== "OPEN" && list.some((s) => s.kind === "pr"))
-        mine.push({ pr: name, title: oneLine(pr.title, 80), type: pr.state === "MERGED" ? "merged" : "closed", url: pr.url, at: new Date().toISOString() });
+      const own = list.find((s) => s.kind === "pr");
+      const id = own?.baseline ? `${who}/${own.addedAt}` : null;
+      // Subscribed while GitHub was being read: this read may be older than what `add`
+      // reported, so its state changes wait for the next poll, against the baseline.
+      const waits = id && !before.has(subId(own));
+      if (!waits && id && !compared.has(id)) {
+        // The first complete read since `add`: report what changed since what it reported
+        // (CI finishing in between, say), not since the daemon's own last read.
+        if (complete) {
+          mine.push(...stateChanges(own.baseline, pr, name, ci));
+          next.compared.push(id);
+        }
+      } else if (!waits) {
+        if (id) next.compared.push(id);
+        mine.push(...stateEvents);
+        // A PR that merged or closed before the daemon first saw it still ends its subscription.
+        if (!id && own && firstState && complete && pr.state !== "OPEN")
+          mine.push({ pr: name, title: oneLine(pr.title, 80), type: pr.state === "MERGED" ? "merged" : "closed", url: pr.url, at: new Date().toISOString() });
+      }
       delivered += deliver(who, mine);
     }
     if (pr.state !== "OPEN" && complete) endSubs(subs, p);
