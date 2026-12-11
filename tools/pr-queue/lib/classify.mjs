@@ -16,6 +16,11 @@ export const BUCKETS = [
     hint: 'Your review or approval is requested, your approval went stale, or a reviewed PR on your account needs your go.',
   },
   {
+    id: 'stalled',
+    title: 'Stalled',
+    hint: "You approved the current commit, an independent review of it is clean, CI has finished without failures and there's no conflict, yet it isn't merged. Nothing the queue can see is holding it.",
+  },
+  {
     id: 'needsFix',
     title: 'Needs fixes (agents)',
     hint: "A verifier found issues, CI fails, there's a conflict, or you requested changes. The author's agent acts next.",
@@ -247,6 +252,12 @@ export function reviewState(pr, ctx) {
   const approvedAtHead = approvedExactly || approvalCarried
   const staleApproval = latestMine?.state === 'APPROVED' && !approvedAtHead
   const changesRequested = latestMine?.state === 'CHANGES_REQUESTED' && shaMatches(latestMine.commit, head)
+  // Anyone else (a person, a review bot, an agent) whose standing opinion asks for changes.
+  // Opinions are GitHub's latest approve-or-request per reviewer: a later comment doesn't clear one,
+  // and neither do new commits, so it holds whatever commit it was on until they approve or it's dismissed.
+  const othersRequestingChanges = (pr.opinions || [])
+    .filter((o) => norm(o.login) !== me && o.state === 'CHANGES_REQUESTED')
+    .map((o) => o.login)
   const requested = (pr.requested || []).some((l) => norm(l) === me)
 
   return {
@@ -262,10 +273,18 @@ export function reviewState(pr, ctx) {
     approvalCarried,
     staleApproval,
     changesRequested,
+    othersRequestingChanges,
     requested,
     awaitingAgent: awaitingAgent(pr, ctx),
   }
 }
+
+// Stalled needs CI that finished without failures, or none at all. Drafts too: their failures aren't
+// the agents' job yet (see ciFailing), but they still aren't "green".
+const CI_FINISHED_OK = new Set(['success', 'none'])
+// Gates a verifier's marker can name that the queue doesn't check itself; any of them is a visible hold.
+// (Your approval and CI are checked directly, so a marker's snapshot of those is ignored.)
+const VERIFIER_HOLDS = new Set(['findings', 'comments', 'adr-approval', 'conflict', 'parent', 'hold'])
 
 export function classifyPr(pr, ctx) {
   const r = reviewState(pr, ctx)
@@ -286,6 +305,7 @@ export function classifyPr(pr, ctx) {
   // A blocking verifier finding whose thread isn't settled keeps the PR with the agents, even
   // when the newest verdict is CLEAN.
   const openBlocking = r.verifierThreads?.blockingOpen || 0
+  const verifierHolds = (r.verdictDetail?.waitingOn || []).filter((g) => VERIFIER_HOLDS.has(g))
   const readyForYou =
     !pr.isDraft && r.reviewedAtHead && r.verdictAtHead !== 'FINDINGS' && !openBlocking && !ciFailing && !conflict
   // Your comment is the newest thing on the PR: whatever was requested of you, agents answer first.
@@ -311,9 +331,29 @@ export function classifyPr(pr, ctx) {
   } else if (!r.reviewedAtHead) {
     bucket = 'needsReview'
     reasons.push(r.staleVerdict ? 'verified at an older commit only' : 'no independent review at head')
+  } else if (
+    r.approvedAtHead &&
+    !r.awaitingAgent &&
+    !r.othersRequestingChanges.length &&
+    !verifierHolds.length &&
+    CI_FINISHED_OK.has(pr.ci?.status ?? 'none')
+  ) {
+    // Approved, reviewed, green and conflict-free at the head, and nobody owes anyone a reply:
+    // only a merge (or marking the draft ready) is left, and the queue can't see why it hasn't happened.
+    bucket = ctx.snoozes?.[pr.key] === pr.headSha ? 'snoozed' : 'stalled'
+    reasons.push(
+      pr.isDraft
+        ? 'approved and reviewed at head, but still a draft'
+        : 'approved, reviewed and green at head; not merged',
+    )
+    const idle = idleFor(lastActivity(pr), ctx.now ?? Date.now())
+    if (idle) reasons.push(`no activity for ${idle}`)
   } else {
     bucket = 'waiting'
     if (r.awaitingAgent) reasons.push('your comment awaits a reply')
+    else if (r.othersRequestingChanges.length)
+      reasons.push(`changes requested by ${r.othersRequestingChanges.join(', ')}`)
+    else if (verifierHolds.length) reasons.push(`verifier says it waits on ${verifierHolds.join(', ')}`)
     else if (r.approvedAtHead) reasons.push('you approved at head')
     else if (pr.ci?.status === 'pending') reasons.push('CI pending')
     else if (pr.isDraft) reasons.push('reviewed draft, not yet ready')
@@ -328,6 +368,21 @@ export function classifyPr(pr, ctx) {
   }
   const rank = rankFor(pr, ctx)
   return { bucket, reasons, badges, rank, priority: RANK_LABELS[rank], own, review: r }
+}
+
+// "3d", "5h" or "under an hour" since `since`, or null without a time.
+export function idleFor(since, now) {
+  if (!since) return null
+  const h = Math.floor((now - Date.parse(since)) / 3_600_000)
+  if (!(h >= 1)) return 'under an hour'
+  return h < 48 ? `${h}h` : `${Math.floor(h / 24)}d`
+}
+
+// The newest thing that happened on a PR: its head commit, a comment or a review.
+export function lastActivity(pr) {
+  let last = pr.headCommittedAt || null
+  for (const c of [...(pr.comments || []), ...(pr.reviews || [])]) if (c.at && (!last || c.at > last)) last = c.at
+  return last
 }
 
 // Default order: priority rank, then oldest first.

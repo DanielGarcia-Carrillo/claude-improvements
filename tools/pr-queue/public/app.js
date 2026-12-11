@@ -26,6 +26,7 @@ const link = (href, text, cls) =>
 
 const BUCKET_COLOR = {
   needsYou: 'var(--you)',
+  stalled: 'var(--stall)',
   needsFix: 'var(--fix)',
   needsReview: 'var(--review)',
   waiting: 'var(--wait)',
@@ -262,7 +263,7 @@ function blockingCell(p) {
 const rankNum = (name) => Object.keys(RANK_NAMES).find((k) => RANK_NAMES[k] === name) || 6
 
 function row(p) {
-  const snoozable = p.bucket === 'needsYou' || p.bucket === 'snoozed'
+  const snoozable = p.bucket === 'needsYou' || p.bucket === 'stalled' || p.bucket === 'snoozed'
   const snooze = snoozable
     ? h(
         'button',
@@ -401,7 +402,7 @@ const SIDE_W = 230,
   TOP = 40,
   LEFT = 24,
   INDENT = 12
-const BAND_ORDER = ['needsYou', 'needsFix', 'needsReview', 'waiting', 'snoozed']
+const BAND_ORDER = ['needsYou', 'stalled', 'needsFix', 'needsReview', 'waiting', 'snoozed']
 
 function graphSubset() {
   const g = state.data.snapshot.graph

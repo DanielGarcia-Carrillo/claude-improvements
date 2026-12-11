@@ -90,7 +90,14 @@ A PR lands in the first bucket that matches:
 3. **Needs agent review:** no independent review at the head. This is never your review: an
    independent review is a verifier verdict naming the head commit, or a CodeRabbit or
    Copilot review of it.
-4. **Waiting:** everything else, such as CI running or your review not requested yet.
+4. **Stalled:** you approved the head commit, an independent review of it is clean, CI has
+   finished without failures (or there is none), there's no conflict and no one owes a
+   reply. No one else's standing review requests changes, and the
+   verifier's marker names no hold (`hold`, `parent`, `adr-approval` and the like). Yet
+   the PR isn't merged, or is still a draft. Nothing the queue can see explains
+   the stop, so the page shows it second, under "Needs you", with how long the PR has had no
+   new commit, comment or review. Snooze hides it until the next commit.
+5. **Waiting:** everything else, such as CI running or your review not requested yet.
 
 **What counts as a verifier verdict:** a line that starts with `**Verify <sha>: CLEAN**` or
 `**Verify <sha>: FINDINGS**`, or the same as a heading. An optional `· <label>` names the
