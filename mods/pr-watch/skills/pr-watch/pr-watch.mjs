@@ -823,9 +823,12 @@ function pollOnce(state, onBatch) {
       next.warnedChecks = true;
     } else next.warnedChecks = prev?.warnedChecks;
     const complete = !res.partial;
-    // Subscriptions whose `add` baseline a complete read has already been compared with.
+    // Subscriptions whose `add` baseline a complete read has already been compared with, and
+    // the CI part of baselines still waiting for a complete check rollup (more than 100 checks).
     const compared = new Set(prev?.compared || []);
+    const pendingCi = prev?.pendingCi || {};
     next.compared = [];
+    next.pendingCi = {};
     for (const [who, list] of bySubscriber) {
       const since = Math.min(...list.map((s) => Date.parse(s.since || 0))) - SINCE_SLACK;
       const mine = itemEvents.filter((e) => Date.parse(e.at) >= since);
@@ -838,12 +841,19 @@ function pollOnce(state, onBatch) {
         // The first complete read since `add`: report what changed since what it reported
         // (CI finishing in between, say), not since the daemon's own last read.
         if (complete) {
-          mine.push(...stateChanges(own.baseline, pr, name, ci));
+          mine.push(...stateChanges(own.baseline, pr, name, ci)); // no CI event while incomplete
           next.compared.push(id);
+          if (ci.incomplete) next.pendingCi[id] = { head: own.baseline.head, ciLast: own.baseline.ciLast };
         }
       } else if (!waits) {
         if (id) next.compared.push(id);
-        mine.push(...stateEvents);
+        const ciBase = id && pendingCi[id];
+        if (ciBase) {
+          // Its CI is still compared with what `add` reported, once the rollup is complete.
+          mine.push(...stateEvents.filter((e) => !e.type.startsWith("ci_")));
+          if (complete && !ci.incomplete) mine.push(...stateChanges({ ...ciBase, mergeable: pr.mergeable, state: pr.state }, pr, name, ci));
+          else next.pendingCi[id] = ciBase;
+        } else mine.push(...stateEvents);
         // A PR that merged or closed before the daemon first saw it still ends its subscription.
         if (!id && own && firstState && complete && pr.state !== "OPEN")
           mine.push({ pr: name, title: oneLine(pr.title, 80), type: pr.state === "MERGED" ? "merged" : "closed", url: pr.url, at: new Date().toISOString() });

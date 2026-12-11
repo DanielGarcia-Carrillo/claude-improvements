@@ -859,6 +859,29 @@ class PrWatchTests(unittest.TestCase):
         out = self.wait_for_events("closed")
         self.assertIn("owner/repo#5 closed https://github.com/owner/repo/pull/5", out)
 
+    def test_a_ci_baseline_waits_for_a_complete_check_rollup(self):
+        key = "pr~owner~repo~5"
+        self.set_pr("owner/repo", 5)
+        self.run_pr_watch("add", "--as", "t0", "owner/repo#5")
+        self.wait_until(lambda: self.pr_state(key).get("ciLast") == "success", "the daemon to see success")
+        # t1 is told the head failed; the daemon's next reads see more than 100 checks.
+        self.data["daemon_delay"] = {"before": 2}
+        self.set_pr("owner/repo", 5, checks=[check("build", "FAILURE")])
+        self.assertIn("now: CI failure", self.run_pr_watch("add", "--as", "t1", "owner/repo#5").stdout)
+        self.set_pr("owner/repo", 5, more_checks=True, checks=[check("build", "FAILURE")])
+        self.wait_until(
+            lambda: any(c.startswith("t1/") for c in self.pr_state(key).get("compared", [])),
+            "t1's baseline to be compared",
+        )
+        self.data["daemon_delay"] = {}
+        self.set_pr("owner/repo", 5)
+        r = ""
+        deadline = time.time() + 20
+        while "ci_passed" not in r and time.time() < deadline:
+            self.poke()
+            r += self.run_pr_watch("wait", "--as", "t1", "--timeout", "3s").stdout
+        self.assertIn("owner/repo#5 ci_passed", r)
+
     def test_an_incomplete_first_read_doesnt_revive_an_old_ci_result(self):
         key = "pr~owner~repo~5"
         # Before nobody followed it, the daemon saw this head fail.
