@@ -430,13 +430,29 @@ test('approved, reviewed and green at head but not merged is stalled', async () 
   // A draft whose CI failed isn't green, even though its failures don't go to the agents yet.
   const failing = { status: 'failure', failing: ['build'] }
   assert.equal(classifyPr(pr({ ...base, isDraft: true, ci: failing }), ctx({ now })).bucket, 'waiting')
-  // A review bot that still requests changes at head keeps it out, until its newer review resolves that.
-  const asks = { ...bot, state: 'CHANGES_REQUESTED', at: '2026-12-10T09:00:00Z' }
-  assert.equal(classifyPr(pr({ ...base, reviews: [asks] }), ctx({ now })).bucket, 'waiting')
-  assert.equal(
-    classifyPr(pr({ ...base, reviews: [asks, { ...bot, state: 'APPROVED' }] }), ctx({ now })).bucket,
-    'stalled',
-  )
+  // Anyone else whose standing opinion at head requests changes keeps it out: a review bot, an agent, a person.
+  for (const login of ['coderabbitai', 'agent-bot', 'co-reviewer']) {
+    const asks = { login, state: 'CHANGES_REQUESTED', commit: HEAD }
+    const held = classifyPr(pr({ ...base, opinions: [approval(HEAD), asks] }), ctx({ now }))
+    assert.equal(held.bucket, 'waiting')
+    assert.deepEqual(held.reasons, [`changes requested by ${login}`])
+  }
+  // A request on an older commit, or one the reviewer replaced with an approval, doesn't.
+  const oldAsk = { login: 'co-reviewer', state: 'CHANGES_REQUESTED', commit: OLD }
+  assert.equal(classifyPr(pr({ ...base, opinions: [approval(HEAD), oldAsk] }), ctx({ now })).bucket, 'stalled')
+  const nowOk = { login: 'co-reviewer', state: 'APPROVED', commit: HEAD }
+  assert.equal(classifyPr(pr({ ...base, opinions: [approval(HEAD), nowOk] }), ctx({ now })).bucket, 'stalled')
+  // A verifier marker naming a hold the queue can't check itself keeps it out; approval and CI gates don't.
+  const BASE = '0123456789abcdef0123456789abcdef01234567'
+  const marked = (wait) => ({
+    login: 'agent-bot',
+    at: '2026-12-06T09:00:00Z',
+    body: `**Verify ${HEAD.slice(0, 8)}: CLEAN** · v\n<!-- verify:v1 verdict=CLEAN head=${HEAD} base=${BASE} blocking=0 nonblocking=0 outstanding=0 scope=full reviewer=codex session=- waiting_on=${wait} -->`,
+  })
+  const onHold = classifyPr(pr({ ...base, comments: [marked('hold,parent')] }), ctx({ now }))
+  assert.equal(onHold.bucket, 'waiting')
+  assert.deepEqual(onHold.reasons, ['verifier says it waits on hold, parent'])
+  assert.equal(classifyPr(pr({ ...base, comments: [marked('daniel-approval,ci')] }), ctx({ now })).bucket, 'stalled')
   // Snoozing hides it until the next commit.
   const p = pr(base)
   assert.equal(classifyPr(p, ctx({ now, snoozes: { [p.key]: HEAD } })).bucket, 'snoozed')

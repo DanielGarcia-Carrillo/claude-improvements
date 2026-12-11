@@ -238,12 +238,6 @@ export function reviewState(pr, ctx) {
         .map((r) => norm(r.login)),
     ),
   ]
-  // A bot's newest review at head decides whether it still wants changes, so a later approval or comment resolves it.
-  const latestBotAtHead = new Map()
-  for (const r of pr.reviews || [])
-    if (bots.has(norm(r.login)) && r.state !== 'PENDING' && r.state !== 'DISMISSED' && shaMatches(r.commit, head))
-      latestBotAtHead.set(norm(r.login), r.state)
-  const botChangesRequested = [...latestBotAtHead.values()].includes('CHANGES_REQUESTED')
   const botSkipped = (pr.comments || []).some(
     (c) => norm(c.login) === 'coderabbitai' && /review skipped/i.test(c.body) && /bot user/i.test(c.body),
   )
@@ -258,6 +252,11 @@ export function reviewState(pr, ctx) {
   const approvedAtHead = approvedExactly || approvalCarried
   const staleApproval = latestMine?.state === 'APPROVED' && !approvedAtHead
   const changesRequested = latestMine?.state === 'CHANGES_REQUESTED' && shaMatches(latestMine.commit, head)
+  // Anyone else (a person, a review bot, an agent) whose standing opinion at head asks for changes.
+  // Opinions are GitHub's latest approve-or-request per reviewer, so a later comment doesn't clear one.
+  const othersRequestingChanges = (pr.opinions || [])
+    .filter((o) => norm(o.login) !== me && o.state === 'CHANGES_REQUESTED' && shaMatches(o.commit, head))
+    .map((o) => o.login)
   const requested = (pr.requested || []).some((l) => norm(l) === me)
 
   return {
@@ -273,7 +272,7 @@ export function reviewState(pr, ctx) {
     approvalCarried,
     staleApproval,
     changesRequested,
-    botChangesRequested,
+    othersRequestingChanges,
     requested,
     awaitingAgent: awaitingAgent(pr, ctx),
   }
@@ -282,6 +281,9 @@ export function reviewState(pr, ctx) {
 // Stalled needs CI that finished without failures, or none at all. Drafts too: their failures aren't
 // the agents' job yet (see ciFailing), but they still aren't "green".
 const CI_FINISHED_OK = new Set(['success', 'none'])
+// Gates a verifier's marker can name that the queue doesn't check itself; any of them is a visible hold.
+// (Your approval and CI are checked directly, so a marker's snapshot of those is ignored.)
+const VERIFIER_HOLDS = new Set(['findings', 'comments', 'adr-approval', 'conflict', 'parent', 'hold'])
 
 export function classifyPr(pr, ctx) {
   const r = reviewState(pr, ctx)
@@ -302,6 +304,7 @@ export function classifyPr(pr, ctx) {
   // A blocking verifier finding whose thread isn't settled keeps the PR with the agents, even
   // when the newest verdict is CLEAN.
   const openBlocking = r.verifierThreads?.blockingOpen || 0
+  const verifierHolds = (r.verdictDetail?.waitingOn || []).filter((g) => VERIFIER_HOLDS.has(g))
   const readyForYou =
     !pr.isDraft && r.reviewedAtHead && r.verdictAtHead !== 'FINDINGS' && !openBlocking && !ciFailing && !conflict
   // Your comment is the newest thing on the PR: whatever was requested of you, agents answer first.
@@ -330,7 +333,8 @@ export function classifyPr(pr, ctx) {
   } else if (
     r.approvedAtHead &&
     !r.awaitingAgent &&
-    !r.botChangesRequested &&
+    !r.othersRequestingChanges.length &&
+    !verifierHolds.length &&
     CI_FINISHED_OK.has(pr.ci?.status ?? 'none')
   ) {
     // Approved, reviewed, green and conflict-free at the head, and nobody owes anyone a reply:
@@ -346,6 +350,9 @@ export function classifyPr(pr, ctx) {
   } else {
     bucket = 'waiting'
     if (r.awaitingAgent) reasons.push('your comment awaits a reply')
+    else if (r.othersRequestingChanges.length)
+      reasons.push(`changes requested by ${r.othersRequestingChanges.join(', ')}`)
+    else if (verifierHolds.length) reasons.push(`verifier says it waits on ${verifierHolds.join(', ')}`)
     else if (r.approvedAtHead) reasons.push('you approved at head')
     else if (pr.ci?.status === 'pending') reasons.push('CI pending')
     else if (pr.isDraft) reasons.push('reviewed draft, not yet ready')
