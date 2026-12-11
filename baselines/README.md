@@ -35,8 +35,8 @@ cp baselines/pr-workflow.md "$HOME/.agents/guides/pull-requests.md"
 cp baselines/issue-completion.md baselines/issue-triage.md "$HOME/.agents/guides/"
 ```
 
-Reference `~/.agents/guides/pull-requests.md` from both Claude Code and Codex
-instructions. Repeat the copy when updating a guide so both clients read
+Reference `~/.agents/guides/pull-requests.md`, `issue-triage.md` and
+`issue-completion.md` from both Claude Code and Codex instructions. Repeat the copy when updating a guide so both clients read
 the same file. In a Claude Code cloud session,
 [`tools/cloud-setup.sh`](../tools/cloud-setup.sh) does this from the
 environment's setup script. Record project-specific roles and approval rules in the

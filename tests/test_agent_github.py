@@ -42,6 +42,16 @@ class CloudSetupTest(unittest.TestCase):
         relay = self.home / ".local/bin/agent-github-relay"
         self.assertEqual(relay.resolve(), (ROOT / "tools/agent-github/relay").resolve())
 
+    def test_refuses_to_shadow_a_real_skill_directory(self):
+        stale = self.home / ".agents/skills/pr-titles"
+        stale.mkdir(parents=True)
+        (stale / "SKILL.md").write_text("old copy\n")
+        result = subprocess.run([str(SETUP)], env=self.env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("is a directory, not a link", result.stderr)
+        self.assertEqual((stale / "SKILL.md").read_text(), "old copy\n")
+        self.assertFalse((stale / "pr-titles").exists())
+
     def test_second_run_changes_nothing(self):
         self.run_setup()
         before = sorted(str(p) for p in (self.home / ".agents").rglob("*"))
@@ -75,6 +85,18 @@ class AgentTokenTest(unittest.TestCase):
         self.write_cache(3600)
         result = subprocess.run([str(TOKEN)], env=self.env, capture_output=True, text=True, check=True)
         self.assertEqual(result.stdout, "cached-token\n")
+
+    def test_unusable_cache_is_a_miss(self):
+        for content in ("{not json", '{"token": "", "expires_epoch": 9999999999}'):
+            self.write_cache(3600)
+            cache = self.home / ".cache/agent-github/token.json"
+            cache.write_text(content)
+            # The key is not a real key, so a miss fails at signing, before any request.
+            result = subprocess.run([str(TOKEN)], env=self.env, capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0, content)
+            self.assertEqual(result.stdout, "", content)
+            cache.unlink()
+            cache.parent.rmdir()
 
     def test_credential_helper_answers_only_for_github(self):
         self.write_cache(3600)
@@ -118,7 +140,7 @@ case "$path" in
     if [[ ${FAKE_DETAILS:-1} == 1 ]]; then out='{"workflow_run_id":7}'; else out=''; fi ;;
   repos/o/r/actions/workflows/agent-github.yml/runs*)
     id=$(grep -o 'inputs\[request_id\]=[^ ]*' "$FAKE_LOG" | head -n 1 | cut -d= -f2)
-    out="{\"workflow_runs\":[{\"id\":5,\"name\":\"agent-github other\"},{\"id\":7,\"name\":\"agent-github $id\"}]}" ;;
+    out="{\"workflow_runs\":[{\"id\":5,\"name\":\"agent-github\",\"display_title\":\"agent-github other\"},{\"id\":7,\"name\":\"agent-github\",\"display_title\":\"agent-github $id\"}]}" ;;
   repos/o/r/actions/runs/7)
     out="{\"status\":\"completed\",\"conclusion\":\"${FAKE_CONCLUSION:-success}\",\"html_url\":\"https://run/7\"}" ;;
   repos/o/r/actions/runs/7/jobs) out='{"jobs":[{"id":9}]}' ;;

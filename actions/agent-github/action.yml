@@ -54,8 +54,10 @@ runs:
           echo "::error title=agent-github::path must start with repos/$GITHUB_REPOSITORY/ or be graphql, not '$path'"
           exit 1
         fi
-        if [[ $path == *..* ]]; then
-          echo "::error title=agent-github::path must not contain '..'"
+        # A compare path's BASE...HEAD is fine; a ".." path segment is not.
+        segments=${path%%\?*}
+        if [[ /$segments/ == */../* || /$segments/ == */./* ]]; then
+          echo "::error title=agent-github::path must not contain '.' or '..' segments"
           exit 1
         fi
         if [[ -n $BODY ]] && ! jq -e . >/dev/null <<<"$BODY"; then

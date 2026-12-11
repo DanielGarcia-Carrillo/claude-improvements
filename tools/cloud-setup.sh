@@ -17,7 +17,12 @@ cp "$repo/baselines/issue-triage.md" "$HOME/.agents/guides/issue-triage.md"
 
 linked=0
 for skill in "$repo"/mods/*/skills/*/; do
-  ln -sfn "${skill%/}" "$HOME/.agents/skills/$(basename "$skill")"
+  target="$HOME/.agents/skills/$(basename "$skill")"
+  if [[ -d $target && ! -L $target ]]; then
+    echo "cloud-setup: $target is a directory, not a link; move it aside and run this again" >&2
+    exit 1
+  fi
+  ln -sfn "${skill%/}" "$target"
   ((linked += 1))
 done
 # Cloud sessions can't hold the dgc-agent token; they act as the bot through relay.

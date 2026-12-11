@@ -59,7 +59,7 @@ while [[ -z $run_id ]]; do
   ((SECONDS < deadline)) || die "no run of $workflow named for request $request_id appeared"
   sleep "$interval"
   run_id=$(gh api "repos/$repo/actions/workflows/$workflow/runs?event=workflow_dispatch&per_page=20" \
-    --jq ".workflow_runs[] | select(.name == \"agent-github $request_id\") | .id" | head -n 1)
+    --jq ".workflow_runs[] | select(.display_title == \"agent-github $request_id\") | .id" | head -n 1)
 done
 
 while :; do
