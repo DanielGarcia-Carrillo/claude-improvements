@@ -14,6 +14,7 @@ strict, local, fast checks whose failures say how to fix them.
 | [general/ci-speed.md](general/ci-speed.md) | Keeping CI and local checks proportional to a change: defaults for new projects, steps for existing ones |
 | [general/CLAUDE.template.md](general/CLAUDE.template.md) | Skeleton for a new repo's `CLAUDE.md` |
 | [general/files/](general/files/) | Editor and Git settings, shell quality checks, PR template, ADR template |
+| [general/optional/](general/optional/coverage-python/README.md) | Opt-in files a project vendors when it needs them, never scaffolded: a line-coverage collector for Python script folders |
 | [explorations/](explorations/README.md) | Options under evaluation, not yet defaults: Renovate, UI primitives, visual regression, Blacksmith, observability, tsrs and smaller ones |
 | [web/](web/README.md) | React PWA on Cloudflare: stack decisions, agent fragment, runnable template |
 | [rust/](rust/README.md) | Rust CLI/library workspace: defaults, agent fragment, runnable template |
