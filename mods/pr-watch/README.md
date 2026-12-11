@@ -36,19 +36,19 @@ credentials.
 The daemon records the modification time of the script it runs and exits
 when it changes; the next `wait`, `inbox` or `add` starts the new version.
 Pulling a change to `pr-watch.mjs` into the main checkout is the whole
-upgrade. Waits that were already running keep the old version's time, so
-until each one wakes and is re-armed, they treat the new daemon as stale and
-restart it about every 20 seconds. Events aren't lost, since the daemon's
-state is on disk, but GitHub gets polled more often for a while.
+upgrade. Waits that were already running keep running the old code until
+they wake, but they judge the daemon against the script on disk, so they
+leave the new one alone.
 
 ## Checks
 
 [`tests/test_pr_watch.py`](../../tests/test_pr_watch.py) runs the script
 against a fake `gh`, in a temporary state directory and home, with the
 script's test overrides (`PR_WATCH_HOME`, `PR_WATCH_GH`,
-`PR_WATCH_INTERVAL`, `PR_WATCH_IDLE_MINUTES`). It covers each subcommand's
-arguments, how subscriptions are stored, event lines, the daemon's polling,
-and how `ps` is found. It never reaches GitHub or the daemon sessions use.
+`PR_WATCH_INTERVAL`, `PR_WATCH_IDLE_MINUTES`, `PR_WATCH_ENSURE_SECONDS`).
+It covers each subcommand's arguments, how subscriptions are stored, event
+lines, the daemon's polling and delivery races, locks, and how `ps` is
+found. It never reaches GitHub or the daemon sessions use.
 `mise run verify` runs it with the repository's other Python tests:
 
 ```bash
