@@ -151,7 +151,9 @@ const RECLAIM_ABANDONED = 30_000;
 function removeStale(file, sub) {
   const mutex = `${file}.reclaim`;
   for (let i = 0; !createExclusive(mutex, lockContent()); i++) {
-    if (Date.now() - mtime(mutex) > RECLAIM_ABANDONED) {
+    const at = mtime(mutex);
+    if (!at) continue; // released since the create failed: try to take it again
+    if (Date.now() - at > RECLAIM_ABANDONED) {
       fs.rmSync(mutex, { force: true });
       continue;
     }
