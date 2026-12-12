@@ -13,13 +13,13 @@ agent-github-relay OWNER/REPO METHOD PATH [BODY_FILE|-]
 plain `gh api` is fine, and pushes keep the session's own Git credentials.
 See `actions/agent-github/README.md` in claude-improvements.
 
-If the relay can't run because the repository has no
-`.github/workflows/agent-github.yml` on its default branch or no
-`DGC_AGENT_PRIVATE_KEY` secret, carry on with plain `gh` and add a to-do: tell
-Daniel once that the repository still needs the workflow (copy
+Never make a write as Daniel instead, whatever the reason. If the relay can't
+run because the repository has no `.github/workflows/agent-github.yml` on its
+default branch or no `DGC_AGENT_PRIVATE_KEY` secret, leave the write as a
+to-do: tell Daniel once that the repository still needs the workflow (copy
 `actions/agent-github/caller.yml`, pinned to a claude-improvements `main`
-commit) and the secret. If the relay fails for any other reason, report the
-error instead of falling back to Daniel's identity.
+commit) and the secret, and give him what you would have posted. If the relay
+fails for any other reason, report the error the same way.
 
 In a public repository the relay's run log is public, request and response
 included, so send only what is meant to be published there.
