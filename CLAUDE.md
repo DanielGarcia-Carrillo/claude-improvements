@@ -17,7 +17,8 @@ them.
 - `actions/` holds shared GitHub Actions that projects reference by commit
   (`DanielGarcia-Carrillo/claude-improvements/actions/<name>@<commit>`),
   never copy; see [actions/README.md](actions/README.md). When one changes,
-  move the web template's pin and the scaffold workflow's together.
+  move the templates' pins (web `playwright`, general `agent-github`) and the
+  scaffold workflow's together.
 - `baselines/` holds starting points for new projects (principles, kickoff
   questions, agent-file skeletons, web and Rust templates); start at
   [baselines/README.md](baselines/README.md). After changing a template,

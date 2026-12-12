@@ -1,0 +1,38 @@
+# Lets cloud agent sessions call GitHub as dgc-agent: they dispatch this
+# workflow with tools/agent-github/relay from claude-improvements, and the call
+# runs here as the bot. Needs the repository secret DGC_AGENT_PRIVATE_KEY. See
+# claude-improvements/actions/agent-github/README.md.
+name: agent-github
+run-name: agent-github ${{ inputs.request_id }}
+on:
+  workflow_dispatch:
+    inputs:
+      request_id:
+        description: Chosen by the caller, to find this run again.
+        required: true
+      method:
+        description: GET, POST, PATCH, PUT or DELETE.
+        required: true
+      path:
+        description: A REST path under repos/<this repository>/, or graphql.
+        required: true
+      body:
+        description: The request body as JSON, or empty for none.
+        required: false
+        default: ""
+permissions: {}
+concurrency:
+  group: agent-github-${{ inputs.request_id }}
+jobs:
+  call:
+    # Only the owner's own dispatches, which is what a cloud session sends.
+    if: github.actor == 'DanielGarcia-Carrillo'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: DanielGarcia-Carrillo/claude-improvements/actions/agent-github@69c0b91947b714bfe440252d00ff6b2dddd25d25 # main
+        with:
+          private-key: ${{ secrets.DGC_AGENT_PRIVATE_KEY }}
+          method: ${{ inputs.method }}
+          path: ${{ inputs.path }}
+          body: ${{ inputs.body }}
