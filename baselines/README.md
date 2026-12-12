@@ -37,9 +37,9 @@ cp baselines/issue-completion.md baselines/issue-triage.md "$HOME/.agents/guides
 
 Reference `~/.agents/guides/pull-requests.md`, `issue-triage.md` and
 `issue-completion.md` from both Claude Code and Codex instructions. Repeat the copy when updating a guide so both clients read
-the same file. In a Claude Code cloud session,
-[`tools/cloud-setup.sh`](../tools/cloud-setup.sh) does this from the
-environment's setup script. Record project-specific roles and approval rules in the
+the same file. In a Claude Code cloud session, paste [`tools/cloud-environment-setup.sh`](../tools/cloud-environment-setup.sh) as the environment's setup script;
+it runs [`tools/cloud-setup.sh`](../tools/cloud-setup.sh), which does this and adds the cloud GitHub rules to the user CLAUDE.md
+for every session. Record project-specific roles and approval rules in the
 repository's agent instructions.
 
 ## Starting a project

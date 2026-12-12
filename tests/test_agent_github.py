@@ -26,6 +26,17 @@ class CloudSetupTest(unittest.TestCase):
     def run_setup(self):
         return subprocess.run([str(SETUP)], env=self.env, capture_output=True, text=True, check=True)
 
+    def test_writes_the_cloud_rules_once_and_keeps_the_rest(self):
+        memory = self.home / ".claude/CLAUDE.md"
+        memory.parent.mkdir(parents=True)
+        memory.write_text("# Mine\n\nkeep this\n")
+        self.run_setup()
+        self.run_setup()
+        text = memory.read_text()
+        self.assertTrue(text.startswith("# Mine\n\nkeep this\n"))
+        self.assertEqual(text.count("cloud-setup: begin"), 1)
+        self.assertIn((ROOT / "tools/cloud-claude.md").read_text(), text)
+
     def test_installs_guides_and_links_every_mod_skill(self):
         self.run_setup()
         guides = self.home / ".agents/guides"
