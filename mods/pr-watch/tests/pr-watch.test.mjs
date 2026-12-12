@@ -329,6 +329,8 @@ test("CI that finishes between add and the first poll still wakes the session", 
 });
 
 test("a subscription re-added during a read isn't ended or told 'closed' by that read", () => {
+  // Both adds in the same millisecond, as on a fast machine: the re-add must still differ.
+  mock.timers.enable({ apis: ["Date"], now: Date.now() });
   const world = { prs: { [REF]: pull(5) } };
   let during = null;
   const { poll } = daemonWith(world, {
