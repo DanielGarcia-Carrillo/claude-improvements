@@ -1030,9 +1030,13 @@ function cmdAdd(flags) {
     for (const p of prs) details.set(prKey(p), { unchecked: true });
   }
   // addedAt marks this write, so a poll that read the PR before it won't end it (endSubs).
+  // It is kept later than the subscription it replaces: an add in the same millisecond
+  // would otherwise write the same bytes and read as unchanged.
   const writeSub = (p, extra) => {
     const file = path.join(dir, `${prKey(p)}.json`);
-    writeAtomic(file, JSON.stringify({ kind: "pr", ...p, since: readJson(file, {}).since || since, addedAt: new Date().toISOString(), ...extra }));
+    const prev = readJson(file, {});
+    const addedAt = new Date(Math.max(Date.now(), (Date.parse(prev.addedAt) || 0) + 1)).toISOString();
+    writeAtomic(file, JSON.stringify({ kind: "pr", ...p, since: prev.since || since, addedAt, ...extra }));
   };
   for (const p of prs) {
     const res = details.get(prKey(p));
