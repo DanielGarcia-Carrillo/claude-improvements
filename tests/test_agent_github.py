@@ -26,6 +26,17 @@ class CloudSetupTest(unittest.TestCase):
     def run_setup(self):
         return subprocess.run([str(SETUP)], env=self.env, capture_output=True, text=True, check=True)
 
+    def test_writes_the_cloud_rules_once_and_keeps_the_rest(self):
+        memory = self.home / ".claude/CLAUDE.md"
+        memory.parent.mkdir(parents=True)
+        memory.write_text("# Mine\n\nkeep this\n")
+        self.run_setup()
+        self.run_setup()
+        text = memory.read_text()
+        self.assertTrue(text.startswith("# Mine\n\nkeep this\n"))
+        self.assertEqual(text.count("cloud-setup: begin"), 1)
+        self.assertIn((ROOT / "tools/cloud-claude.md").read_text(), text)
+
     def test_installs_guides_and_links_every_mod_skill(self):
         self.run_setup()
         guides = self.home / ".agents/guides"
@@ -51,13 +62,40 @@ class CloudSetupTest(unittest.TestCase):
         self.assertIn("is a directory, not a link", result.stderr)
         self.assertEqual((stale / "SKILL.md").read_text(), "old copy\n")
         self.assertFalse((stale / "pr-titles").exists())
+        self.assertIn("cloud-setup: begin", (self.home / ".claude/CLAUDE.md").read_text())
+        self.assertTrue((self.home / ".agents/skills/pr-descriptions").is_symlink())
+
+    def test_leaves_unpaired_markers_alone(self):
+        memory = self.home / ".claude/CLAUDE.md"
+        memory.parent.mkdir(parents=True)
+        begin = "<!-- cloud-setup: begin (managed by claude-improvements/tools/cloud-setup.sh) -->"
+        for text in (
+            f"# Mine\n{begin}\nold rules\n\nkeep this\n",
+            f"# Mine\n{begin}\nold rules\n<!-- cloud-setup: end --> \nkeep this\n",
+            "# Mine\n<!-- cloud-setup: end -->\nkeep this\n",
+        ):
+            memory.write_text(text)
+            result = subprocess.run([str(SETUP)], env=self.env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("don't pair up", result.stderr)
+            self.assertEqual(memory.read_text(), text)
+
+    def test_environment_setup_uses_the_checkout_it_starts_in(self):
+        env = {**self.env, "GIT_CONFIG_GLOBAL": "/dev/null", "PATH": f"{self.home}/nogit:{os.environ['PATH']}"}
+        fake = self.home / "nogit"
+        fake.mkdir()
+        (fake / "git").write_text("#!/bin/sh\nexit 1\n")
+        (fake / "git").chmod(0o755)
+        subprocess.run([str(ROOT / "tools/cloud-environment-setup.sh")], cwd=ROOT, env=env, check=True)
+        self.assertIn("cloud-setup: begin", (self.home / ".claude/CLAUDE.md").read_text())
+        self.assertFalse((self.home / ".agents/claude-improvements").exists())
 
     def test_second_run_changes_nothing(self):
         self.run_setup()
         before = sorted(str(p) for p in (self.home / ".agents").rglob("*"))
         result = self.run_setup()
         self.assertEqual(sorted(str(p) for p in (self.home / ".agents").rglob("*")), before)
-        self.assertIn("installed 3 guides", result.stdout)
+        self.assertIn("3 guides and", result.stdout)
 
 
 class AgentTokenTest(unittest.TestCase):

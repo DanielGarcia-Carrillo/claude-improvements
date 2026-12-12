@@ -6,6 +6,8 @@ Split work when it needs independent ownership, review, rollout, release or roll
 
 Link each covered issue and describe its contribution. See "Linking issues" below for how. Follow the repository’s required checks, capture validation and review against the exact PR head, and retain its approval and publication rules.
 
+In a Claude Code cloud session, make every GitHub write (pull requests, comments, reviews, thread resolutions) through `agent-github-relay` so it goes out as `dgc-agent[bot]`; plain `gh` writes go out as Daniel. Never fall back to Daniel's account: in a repository without the `agent-github` workflow or its `DGC_AGENT_PRIVATE_KEY` secret, report the missing setup once as a to-do and hand Daniel what you would have posted. See `actions/agent-github/README.md` in claude-improvements.
+
 To show screenshots, visual diffs or recordings in a PR description, comment or review as the `dgc-agent` bot, use the `pr-images` skill (`~/.agents/skills/pr-images`); bots can't upload GitHub attachments.
 
 ## Linking issues

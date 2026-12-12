@@ -15,7 +15,7 @@ strict, local, fast checks whose failures say how to fix them.
 | [general/infra.md](general/infra.md) | Hosting (Cloudflare), data, CI, toolchains, Claude Code mechanisms |
 | [general/ci-speed.md](general/ci-speed.md) | Keeping CI and local checks proportional to a change: defaults for new projects, steps for existing ones |
 | [general/CLAUDE.template.md](general/CLAUDE.template.md) | Skeleton for a new repo's `CLAUDE.md` |
-| [general/files/](general/files/) | Editor and Git settings, shell quality checks, PR template, ADR template |
+| [general/files/](general/files/) | Editor and Git settings, shell quality checks, PR template, ADR template, the dgc-agent relay workflow |
 | [general/optional/](general/optional/coverage-python/README.md) | Opt-in files a project vendors when it needs them, never scaffolded: a line-coverage collector for Python script folders |
 | [explorations/](explorations/README.md) | Options under evaluation, not yet defaults: Renovate, UI primitives, visual regression, Blacksmith, observability, tsrs and smaller ones |
 | [web/](web/README.md) | React PWA on Cloudflare: stack decisions, agent fragment, runnable template |
@@ -37,9 +37,9 @@ cp baselines/issue-completion.md baselines/issue-triage.md "$HOME/.agents/guides
 
 Reference `~/.agents/guides/pull-requests.md`, `issue-triage.md` and
 `issue-completion.md` from both Claude Code and Codex instructions. Repeat the copy when updating a guide so both clients read
-the same file. In a Claude Code cloud session,
-[`tools/cloud-setup.sh`](../tools/cloud-setup.sh) does this from the
-environment's setup script. Record project-specific roles and approval rules in the
+the same file. In a Claude Code cloud session, paste [`tools/cloud-environment-setup.sh`](../tools/cloud-environment-setup.sh) as the environment's setup script;
+it runs [`tools/cloud-setup.sh`](../tools/cloud-setup.sh), which does this and adds the cloud GitHub rules to the user CLAUDE.md
+for every session. Record project-specific roles and approval rules in the
 repository's agent instructions.
 
 ## Starting a project
@@ -56,10 +56,14 @@ repository's agent instructions.
    the same file.
 4. Record the answers and every kept or changed default in
    `docs/adr/0001-stack.md`.
-5. Set the repo's commit email to your GitHub noreply address
+5. Add the dgc-agent app's private key as the repository secret
+   `DGC_AGENT_PRIVATE_KEY`, so cloud sessions can comment and open PRs as the
+   bot through `.github/workflows/agent-github.yml`. Until it is there, they
+   report the missing secret instead of writing as you.
+6. Set the repo's commit email to your GitHub noreply address
    (`git config user.email <id>+<username>@users.noreply.github.com`) unless
    it is set globally; see [Git identity](general/infra.md#git-identity).
-6. Run the verify command green before the first commit.
+7. Run the verify command green before the first commit.
 
 ## Scaffold check
 

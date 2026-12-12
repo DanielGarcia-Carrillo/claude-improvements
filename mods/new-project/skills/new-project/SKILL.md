@@ -263,7 +263,9 @@ holds), and record it in the ADR's follow-ups: what stayed behind and why.
 Tell the user the folder and stack; the verify result (its test counts), or
 the failing step and its error; the majors taken and any reverted; what you
 adapted in step 5; the defaults changed (the ADR has the rest); and the
-follow-ups.
+follow-ups. One follow-up is always there: once the repository is on GitHub,
+add the dgc-agent app's private key as the secret `DGC_AGENT_PRIVATE_KEY`, so
+cloud sessions can write there as the bot through `agent-github.yml`.
 
 Then ask whether to make the first commit (`Start from the <stack> baseline`,
 with the issue key if there is one; the lockfile goes in it). Create no remote

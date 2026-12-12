@@ -26,8 +26,9 @@ composite action runs in the caller's job: `actions/cache` keys, `pnpm` and
 This repository has no release tags, so Dependabot can't propose a newer
 commit. When an action here changes, move each project's pin to a commit on
 `main` that has the change (`git ls-remote https://github.com/DanielGarcia-Carrillo/claude-improvements main`).
-The web template's pin moves in the same pull request as the change, or the
-one right after it.
+The templates' pins move in the same pull request as the change, or the one
+right after it: the web template's `playwright` pin and the general template's
+`agent-github` pin in `general/files/.github/workflows/agent-github.yml`.
 
 ## Changing one
 
