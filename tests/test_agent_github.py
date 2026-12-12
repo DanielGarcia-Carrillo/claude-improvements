@@ -240,6 +240,7 @@ class RelayTest(unittest.TestCase):
             "FAKE_LOG": str(self.log),
             "AGENT_GITHUB_POLL": "0",
             "AGENT_GITHUB_TIMEOUT": "5",
+            "AGENT_GITHUB_OWNER": "o",
         }
 
     def relay(self, *args, stdin=None, **env):
@@ -271,6 +272,25 @@ class RelayTest(unittest.TestCase):
         result = self.relay("o/r", "GET", "repos/o/other/pulls")
         self.assertEqual(result.returncode, 2)
         self.assertIn("must start with repos/o/r/", result.stderr)
+        self.assertEqual(self.log.read_text(), "")
+
+    def test_refuses_a_repository_of_another_owner_before_dispatching(self):
+        result = self.relay("upstream/r", "POST", "repos/upstream/r/pulls", "-", stdin="{}")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("isn't owned by o; write there as o with plain gh", result.stderr)
+        self.assertEqual(self.log.read_text(), "")
+
+    def test_owner_matches_regardless_of_case(self):
+        result = self.relay("O/r", "GET", "repos/O/r/pulls/1", AGENT_GITHUB_OWNER="o")
+        self.assertNotIn("isn't owned by", result.stderr)
+
+    def test_defaults_to_daniels_account(self):
+        env = {k: v for k, v in self.env.items() if k != "AGENT_GITHUB_OWNER"}
+        result = subprocess.run(
+            [str(RELAY), "o/r", "GET", "repos/o/r/pulls/1"], env=env, capture_output=True, text=True
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("isn't owned by DanielGarcia-Carrillo", result.stderr)
         self.assertEqual(self.log.read_text(), "")
 
     def test_refuses_a_body_that_is_not_json(self):

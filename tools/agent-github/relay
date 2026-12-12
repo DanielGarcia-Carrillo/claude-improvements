@@ -11,10 +11,14 @@
 # the session's own gh, as the owner; only the call inside the workflow runs as
 # the bot. Exit 0 on success, 1 if GitHub refused the call, 2 on a usage or
 # relay error.
+#
+# Only repositories owned by $AGENT_GITHUB_OWNER (DanielGarcia-Carrillo) are
+# relayed. In any other repository, such as an upstream project, agents write
+# as the owner with plain gh, so relay refuses it before dispatching.
 set -euo pipefail
 
 usage() {
-  sed -n '2,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
+  sed -n '2,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
   exit 2
 }
 die() {
@@ -38,6 +42,12 @@ if [[ $# -eq 4 ]]; then
   body=$(jq -c . <<<"$body")
 fi
 [[ $repo == */* ]] || die "the repository must be OWNER/REPO, not '$repo'"
+owner=${AGENT_GITHUB_OWNER:-DanielGarcia-Carrillo}
+# GitHub logins ignore case; tr keeps this working in macOS's bash 3.2.
+repo_owner=$(tr '[:upper:]' '[:lower:]' <<<"${repo%%/*}")
+allowed_owner=$(tr '[:upper:]' '[:lower:]' <<<"$owner")
+[[ $repo_owner == "$allowed_owner" ]] ||
+  die "$repo isn't owned by $owner; write there as $owner with plain gh, not as the bot"
 [[ $path == graphql || $path == "repos/$repo/"* ]] || die "the path must start with repos/$repo/ or be graphql"
 
 workflow=${AGENT_GITHUB_WORKFLOW:-agent-github.yml}
