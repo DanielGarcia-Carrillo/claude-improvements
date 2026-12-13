@@ -51,3 +51,8 @@ these scripts can't make a cloud session act as the bot. A cloud session uses
 [agent-github workflow](../../actions/agent-github/README.md) so the call runs
 on GitHub as the bot. It gets the guides and skills from
 [`tools/cloud-setup.sh`](../cloud-setup.sh).
+
+The bot identity is for Daniel's own repositories only. `relay` refuses a
+repository that `DanielGarcia-Carrillo` doesn't own (`AGENT_GITHUB_OWNER`
+overrides the account), and a cloud session writes to any other repository,
+such as an upstream project, as Daniel with plain `gh`.
