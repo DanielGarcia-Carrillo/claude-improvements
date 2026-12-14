@@ -1,21 +1,26 @@
 # Visual regression (exploration)
 
-Status: **PR screenshots for now; a dedicated in-house tool is planned.**
+Status: **AVRT hosted reports are the default for private projects**
+(Daniel, 2026-12-14). Every visual test in a new private project runs
+through [AVRT](https://github.com/DanielGarcia-Carrillo/visual-regression-testing)
+and publishes a hosted report; set it up from AVRT's `actions/README.md`,
+"Optional protected R2 report pages". festival-scheduler and AVRT's own
+viewer capture use it. The rest of this page predates AVRT's release and
+still applies to public projects, which have no private reports bucket.
 Checked on 2026-10-20.
 
 ## The plan
 
-A dedicated visual regression tool built for agent workflows is in
-development, and it is meant to become the default for pixel diffs in these
-baselines: deterministic comparisons, `main` commits as baselines, a compact
-per-PR summary. Until it reaches a usable release, the template has no
-screenshot assertions: agents attach screenshots of what changed to their
-PRs (below). Adopting the tool replaces any screenshot assertions a project
-has added, but not the PR screenshots: whatever does the diffing, a PR that
-changes the UI shows representative screenshots in its description. Agents
-keep attaching them unless the tool's PR summary includes them.
+AVRT, the in-house visual regression tool built for agent workflows, is
+released and is the pixel-diff check for private projects: deterministic
+comparisons, `main` commits as baselines, a hosted per-PR report. Public
+projects keep the built-in screenshot assertions below until AVRT can
+publish their reports somewhere other than the private reports bucket.
+Whatever does the diffing, a PR that changes the UI shows representative
+screenshots in its description. Agents keep attaching them unless AVRT's PR
+summary includes them.
 
-## Until then
+## Public projects, until then
 
 - **PR screenshots** (already in the web template): `pnpm screenshots`
   captures every story and screen, and the agent puts the ones that show its
@@ -43,7 +48,7 @@ keep attaching them unless the tool's PR summary includes them.
 
 ## Revisit when
 
-The in-house tool has a release that covers Playwright captures and stories;
-then make it the pixel-diff check in place of any screenshot assertions.
-Keep attaching PR screenshots unless the tool's PR summary shows them
-itself.
+AVRT can publish a public project's reports (a public or per-project
+reports store); then make it the pixel-diff check there too, in place of
+any screenshot assertions. Keep attaching PR screenshots unless AVRT's PR
+summary shows them itself.

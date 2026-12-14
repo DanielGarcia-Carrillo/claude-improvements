@@ -265,7 +265,13 @@ the failing step and its error; the majors taken and any reverted; what you
 adapted in step 5; the defaults changed (the ADR has the rest); and the
 follow-ups. One follow-up is always there: once the repository is on GitHub,
 add the dgc-agent app's private key as the secret `DGC_AGENT_PRIVATE_KEY`, so
-cloud sessions can write there as the bot through `agent-github.yml`.
+cloud sessions can write there as the bot through `agent-github.yml`. A
+private project with a UI has a second: wire its visual tests (stories and
+screens) into AVRT with hosted reports, following AVRT's `actions/README.md`
+("Optional protected R2 report pages"): an `avrt-hosted-reports` environment
+deployable only from `main`, holding `AVRT_REPORT_STORE`,
+`AVRT_REPORT_S3_ACCESS_KEY_ID` and `AVRT_REPORT_S3_SECRET_ACCESS_KEY`, and
+the variable `AVRT_HOSTED_REPORTS=1`.
 
 Then ask whether to make the first commit (`Start from the <stack> baseline`,
 with the issue key if there is one; the lockfile goes in it). Create no remote

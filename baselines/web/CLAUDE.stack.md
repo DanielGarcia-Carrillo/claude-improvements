@@ -67,6 +67,21 @@ handoff; the pre-commit is a fast file check.
 - **Component tests are stories.** A story's play function is its
   interaction test and runs under Vitest with axe; don't add a separate test
   file that renders the same component.
+- **Every component has a story for each state it can reach**: the default,
+  and whichever apply of empty, loading, error, long or overflowing content,
+  disabled, and each variant its props select. A new component lands with its
+  stories, and a change that adds a state adds its story. A component that
+  only wires a browser API, such as `UpdatePrompt` and its service worker, is
+  tested in Playwright instead (`tests/e2e/service-worker.spec.ts`); keep it
+  that thin, and give anything it draws its own component with stories.
+- **Playwright for what a story can't reach without heavy mocking**:
+  routing, persistence, the service worker and offline, browser APIs, API
+  wiring and flows across screens. Every route in `paths` has at least one
+  spec that loads it and checks its main content; a new route adds one.
+- **Visual tests go through AVRT.** In a private repository every visual
+  test (stories and screens) runs through AVRT and publishes a hosted report
+  (AVRT's `actions/README.md`, "Optional protected R2 report pages"). Don't
+  add `toHaveScreenshot`, `toMatchScreenshot` or another provider instead.
 - **A visible change gets a screenshot in its PR.** `pnpm screenshots`
   captures every story and every screen in `paths`, in both browsers, into
   `screenshots/stories/` and `screenshots/screens/`. Put the one or two that

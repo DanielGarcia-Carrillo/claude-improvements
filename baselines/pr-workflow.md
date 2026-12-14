@@ -10,6 +10,19 @@ In a Claude Code cloud session, the account a GitHub write (pull requests, comme
 
 To show screenshots, visual diffs or recordings in a PR description, comment or review as the `dgc-agent` bot, use the `pr-images` skill (`~/.agents/skills/pr-images`); bots can't upload GitHub attachments.
 
+## Tests a UI change ships with
+
+These apply in every repository with a user interface, whatever its stack. A PR that is missing one is not ready for review (Daniel, 2026-12-14).
+
+- **Every component has stories, one for each reasonable state.** A PR that adds a component adds its stories; a PR that changes a component updates them and adds a story for any state it creates. Cover the states the component can actually reach: the default, and whichever of these apply: empty, loading, error, long or overflowing content, disabled, and each variant its props select. A state it can't reach needs no story. A component that only wires a browser API, such as a service-worker update prompt, is tested in Playwright instead; keep it thin, and give anything it draws its own component with stories.
+- **Playwright covers behavior that needs a real browser and app.** Write a Playwright test, not a story or unit test, when testing the behavior otherwise means mocking more than the one boundary under test: navigation and routing, persistence (storage, the service worker, offline), browser APIs, real network or API wiring, and flows that cross several components.
+- **Every route has at least one Playwright test.** It loads the route and checks its main content. A PR that adds a route adds its test.
+- **Visual tests in a private repository go through AVRT hosted reports.** Captures from stories and screens run through AVRT, and their comparison is published as a hosted report, not to another provider and not only as a local or Actions-artifact report. The setup is in AVRT's `actions/README.md`, "Optional protected R2 report pages".
+
+Name the stories and Playwright tests a PR adds in its description. Where a rule doesn't apply, say why there in one line.
+
+A verifier checks these on every PR that touches the interface. A missing story, a reachable state without one, a missing Playwright test these rules require (for a route, for browser behavior, or for a browser-API wiring component), behavior tested through excessive mocking instead of Playwright, or a private repository's visual comparison published anywhere but AVRT hosted reports is a **high**, blocking finding, unless the PR description gives a reason the verifier accepts.
+
 ## Linking issues
 
 In public repositories the issues are GitHub issues, not Linear. A pull request references the issues it covers with `Refs #n` or `Part of #n`, plus one line on what it contributes. Never use GitHub closing keywords (`Fixes`, `Closes`, `Resolves` and their variants) in a PR body, title or commit message: a merge would close the issue without anyone checking it, and one PR often covers only part of an issue. Whether the issue is done is decided afterwards by an independent evaluator, following the shared issue-completion guide, `~/.agents/guides/issue-completion.md`.
