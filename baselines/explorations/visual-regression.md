@@ -1,6 +1,12 @@
 # Visual regression (exploration)
 
-Status: **PR screenshots for now; a dedicated in-house tool is planned.**
+Status: **AVRT hosted reports are the default for private projects**
+(Daniel, 2026-12-14). Every visual test in a new private project runs
+through [AVRT](https://github.com/DanielGarcia-Carrillo/visual-regression-testing)
+and publishes a hosted report; set it up from AVRT's `actions/README.md`,
+"Optional protected R2 report pages". festival-scheduler and AVRT's own
+viewer capture use it. The rest of this page predates AVRT's release and
+still applies to public projects, which have no private reports bucket.
 Checked on 2026-10-20.
 
 ## The plan
