@@ -21,7 +21,7 @@ These apply in every repository with a user interface, whatever its stack. A PR 
 
 Name the stories and Playwright tests a PR adds in its description. Where a rule doesn't apply, say why there in one line.
 
-A verifier checks these on every PR that touches the interface. A missing story, a reachable state without one, a new route without a Playwright test, or behavior tested through excessive mocking instead of Playwright, or a private repository's visual comparison published anywhere but AVRT hosted reports is a **high**, blocking finding, unless the PR description gives a reason the verifier accepts.
+A verifier checks these on every PR that touches the interface. A missing story, a reachable state without one, a missing Playwright test these rules require (for a route, for browser behavior, or for a browser-API wiring component), behavior tested through excessive mocking instead of Playwright, or a private repository's visual comparison published anywhere but AVRT hosted reports is a **high**, blocking finding, unless the PR description gives a reason the verifier accepts.
 
 ## Linking issues
 
