@@ -49,7 +49,7 @@ A repository opts in by writing its own tier rules in its agent instructions. Wi
 - `low`: the change fits what the repository's rules call low risk.
 - `daniel`: everything else, and anything unclear.
 
-A verifier checks the tier against those rules. It may raise `low` to `daniel`, never lower it, and a later verify keeps a raised tier. It records the tier in its marker (see "Verifier evidence comments").
+A verifier checks the tier against those rules. It may raise `low` to `daniel`, never lower it. It records the tier in its marker (see "Verifier evidence comments"). A marker counts only for its own head, so every later verify or delta check records the tier again, keeping it at `daniel` once raised.
 
 **Tiers are only recorded for now.** Every PR still needs Daniel's approval, whatever its tier, until a repository's own rules say otherwise.
 
