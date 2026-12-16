@@ -63,6 +63,7 @@ const GATES = new Set([
   'none',
 ])
 const COUNT = /^\d{1,6}$/
+const TIERS = new Set(['low', 'high'])
 
 function parseVerifyMarker(text, end, v) {
   const m = MARKER.exec(String(text).slice(end, end + 1024))
@@ -87,7 +88,10 @@ function parseVerifyMarker(text, end, v) {
     if (gates.includes('none') && gates.length > 1) return null
     waitingOn = gates.filter((g) => g !== 'none')
   }
-  return { head, ...counts, scope, reviewer: kv.get('reviewer') ?? null, waitingOn }
+  // The risk tier is only shown, so an unknown value is dropped on its own: voiding the marker would
+  // lose its gates and could move the PR to another bucket.
+  const tier = TIERS.has(kv.get('tier')) ? kv.get('tier') : null
+  return { head, ...counts, scope, reviewer: kv.get('reviewer') ?? null, waitingOn, tier }
 }
 
 // An approval carry-over record (see "When an approval carries over" in the shared PR guide):

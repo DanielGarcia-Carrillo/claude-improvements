@@ -27,6 +27,32 @@ A verifier checks these on every PR that touches the interface. A missing story,
 
 In public repositories the issues are GitHub issues, not Linear. A pull request references the issues it covers with `Refs #n` or `Part of #n`, plus one line on what it contributes. Never use GitHub closing keywords (`Fixes`, `Closes`, `Resolves` and their variants) in a PR body, title or commit message: a merge would close the issue without anyone checking it, and one PR often covers only part of an issue. Whether the issue is done is decided afterwards by an independent evaluator, following the shared issue-completion guide, `~/.agents/guides/issue-completion.md`.
 
+## Judging the approach first
+
+On a full verify, answer these before looking for bugs (Daniel, 2026-12-16):
+
+1. Does this need to exist, and does it match its brief?
+2. Would a library or a built-in option do it?
+3. Is it in the right repository, and does it duplicate something?
+4. What stops it going stale?
+5. What does it cost at 10 times the load?
+6. Is there a simpler version?
+
+A failed answer is a **high**, blocking finding on the whole PR. Report it without waiting for the bug review, which may be wasted work if the approach changes. When every answer holds, say so in one line under **What I read**.
+
+**When to stop.** After three verify rounds without a CLEAN verdict, or once the diff reaches twice the size budget agreed for the work, stop fixing. The work goes back to whoever owns direction (the PM where there is one, otherwise Daniel), who decides whether to shrink, split or close it.
+
+## Risk tiers (optional)
+
+A repository opts in by writing its own tier rules in its agent instructions. Without them, leave tiers out. The rules sort each change into one of two tiers:
+
+- `low`: the change fits what the repository's rules call low risk.
+- `high`: everything else, and anything unclear.
+
+A verifier checks the tier against those rules. It may raise `low` to `high`, never lower it. It records the tier in its marker (see "Verifier evidence comments"). A marker counts only for its own head, so every later verify or delta check records the tier again, keeping it at `high` once raised.
+
+**Tiers are only recorded for now.** Every PR still needs Daniel's approval, whatever its tier, until a repository's own rules say otherwise.
+
 ## Recording an independent review
 
 Before relying on an independent review, verify that the reviewer posted evidence on the PR for the exact head. The reviewer owns the GitHub review or comment and records the full commit SHA, scope, concrete checks or source evidence, and findings with their severity and disposition. If there were zero findings, say so explicitly and describe what was examined. Distinguish reviewer-run checks from the implementer’s results. In private repositories, a session-based reviewer includes their own session ID. Omit internal session IDs from public PRs. For a review service such as CodeRabbit, link its completed, head-specific review. Link the reviewer’s PR record when citing the verdict for readiness or merge. Agent verifiers, Claude or Codex, write that record as a PR review with inline findings, in the format under “Verifier evidence comments” below.
@@ -158,6 +184,8 @@ Give each inline comment `path`, `line` and `side: RIGHT` (`side: LEFT` for a de
   ```
 
   Then trim the captured text and split it on spaces into pairs matching `^([a-z_]+)=(\S+)$`. Checking the pairs in code rather than with a repeated group keeps the match linear.
+
+  In a repository with risk tiers, add `tier=<low|high>` as the last pair, after `waiting_on`. It is optional: a marker without it stays valid, and a parser treats a value it doesn't know as no tier.
 
 - Lines 3 to 5 are the counts, one per line, for people. The first counts unresolved blocking findings, new or outstanding from an earlier verify.
 - After a blank line, so it stands apart from the counts, **Action items to merge** lists every gate still open at this head, whoever owns it, one list item per gate:

@@ -111,6 +111,12 @@ before merge (`waiting_on`). A delta check (`scope=delta`) at the new head count
 other verdict and is labeled "delta check". Verdicts without a marker, or with a malformed one
 or one that disagrees with its verdict line, count as before, with no counts shown.
 
+**Risk tier:** in repositories that use risk tiers, the marker ends with `tier=low` or
+`tier=high`, and the review column shows it as a badge ("tier: low"). When verdicts at the
+head disagree, `high` wins, since a verifier may raise a tier but never lower it. The badge
+is information only: it never changes a PR's section or rank. A marker without a tier, or with
+a value pr-queue doesn't know, shows no badge and otherwise counts as usual.
+
 **Verifier threads:** a verifier's inline findings carry a hidden `verify-finding:v1` marker.
 The review column counts them from the PR's review threads: blocking findings still open,
 blocking findings settled in their thread, and nonblocking findings still open. A blocking

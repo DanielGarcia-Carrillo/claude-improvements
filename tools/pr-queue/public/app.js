@@ -168,6 +168,7 @@ function reviewCell(p) {
     if (counts.length) out.push(h('div', { class: 'sub' }, counts.join(' · ')))
     if (d.waitingOn?.length) out.push(h('div', { class: 'sub' }, `left: ${d.waitingOn.join(', ')}`))
   }
+  if (r.tier) out.push(h('span', { class: 'pill' }, `tier: ${r.tier}`))
   const t = r.verifierThreads
   if (t) {
     const parts = [

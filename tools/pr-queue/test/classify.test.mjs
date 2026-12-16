@@ -267,6 +267,41 @@ test('a verify:v1 marker gives counts and gates, and its full head decides the m
   assert.equal(classifyPr(pr({ comments: [verify(HEAD, 'CLEAN')] }), ctx()).review.verdictDetail, null)
 })
 
+test('a risk tier is reported at head and never moves a PR', () => {
+  const BASE = '0123456789abcdef0123456789abcdef01234567'
+  const at = (tier, { head = HEAD, wait = 'daniel-approval' } = {}) => ({
+    login: 'x',
+    body: `**Verify ${head.slice(0, 8)}: CLEAN** · v\n<!-- verify:v1 verdict=CLEAN head=${head} base=${BASE} blocking=0 nonblocking=0 outstanding=0 scope=full reviewer=codex session=- waiting_on=${wait}${tier} -->`,
+  })
+  const tierOf = (...comments) => classifyPr(pr({ comments }), ctx()).review.tier
+  assert.equal(tierOf(at(' tier=low')), 'low')
+  assert.equal(tierOf(at(' tier=high')), 'high')
+  assert.equal(tierOf(at('')), null)
+  assert.equal(tierOf(at(' tier=medium')), null)
+  assert.equal(tierOf(verify(HEAD, 'CLEAN')), null)
+  // A raised tier stays raised, whichever verdict is newer; a tier at another commit doesn't count.
+  assert.equal(tierOf(at(' tier=high'), at(' tier=low')), 'high')
+  assert.equal(tierOf(at(' tier=low'), at(' tier=high')), 'high')
+  assert.equal(tierOf(at(' tier=low', { head: 'f'.repeat(40) })), null)
+
+  // Everything but the tier is the same with, without and with an unknown one, including an approved
+  // PR that only the marker's `hold` keeps out of "Stalled".
+  const approved = { opinions: [approval(HEAD)] }
+  for (const [bucket, wait, over] of [
+    ['waiting', 'daniel-approval', {}],
+    ['needsYou', 'daniel-approval', { requested: ['owner-human'] }],
+    ['stalled', 'none', approved],
+    ['waiting', 'hold', approved],
+  ]) {
+    const placed = (tier) => {
+      const { review, ...rest } = classifyPr(pr({ ...over, comments: [at(tier, { wait })] }), ctx())
+      return { ...rest, review: { ...review, tier: null } }
+    }
+    assert.equal(placed('').bucket, bucket)
+    for (const tier of [' tier=low', ' tier=high', ' tier=medium']) assert.deepEqual(placed(tier), placed(''), tier)
+  }
+})
+
 const carry = (
   approved,
   head,

@@ -226,6 +226,9 @@ export function reviewState(pr, ctx) {
         waitingOn: marked.waitingOn,
       }
     : null
+  // The risk tier verifiers recorded at this head, for display only: no bucket or rank reads it.
+  // A verifier may raise the tier but never lower it, so any `high` wins.
+  const tier = ['high', 'low'].find((t) => atHead.some((v) => v.tier === t)) ?? null
   const staleVerdict = !verdictAtHead && prVerdicts.length > 0
 
   const botReviewsAtHead = [
@@ -264,6 +267,7 @@ export function reviewState(pr, ctx) {
     verdictAtHead,
     verdictLabels: [...new Set(atHead.map((v) => v.label).filter(Boolean))],
     verdictDetail,
+    tier,
     verifierThreads: verifierThreads(pr, ctx),
     staleVerdict,
     botReviewsAtHead,
