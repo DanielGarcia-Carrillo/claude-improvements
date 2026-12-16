@@ -112,8 +112,8 @@ other verdict and is labeled "delta check". Verdicts without a marker, or with a
 or one that disagrees with its verdict line, count as before, with no counts shown.
 
 **Risk tier:** in repositories that use risk tiers, the marker ends with `tier=low` or
-`tier=daniel`, and the review column shows it as a badge ("tier: low"). When verdicts at the
-head disagree, `daniel` wins, since a verifier may raise a tier but never lower it. The badge
+`tier=high`, and the review column shows it as a badge ("tier: low"). When verdicts at the
+head disagree, `high` wins, since a verifier may raise a tier but never lower it. The badge
 is information only: it never changes a PR's section or rank. A marker without a tier, or with
 a value pr-queue doesn't know, shows no badge and otherwise counts as usual.
 

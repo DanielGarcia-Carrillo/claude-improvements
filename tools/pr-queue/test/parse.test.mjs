@@ -189,8 +189,8 @@ test('verdicts: tier is an optional last pair, and an unknown value drops only t
   const without = read('')
   assert.equal(without.tier, null)
   assert.deepEqual(read(' tier=low'), { ...without, tier: 'low' })
-  assert.deepEqual(read(' tier=daniel'), { ...without, tier: 'daniel' })
-  for (const bad of ['medium', 'LOW', 'low,daniel']) assert.deepEqual(read(` tier=${bad}`), without, bad)
+  assert.deepEqual(read(' tier=high'), { ...without, tier: 'high' })
+  for (const bad of ['medium', 'LOW', 'low,high']) assert.deepEqual(read(` tier=${bad}`), without, bad)
 })
 
 test('verdicts: a marker missing optional keys leaves them null', () => {

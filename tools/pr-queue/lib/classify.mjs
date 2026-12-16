@@ -227,8 +227,8 @@ export function reviewState(pr, ctx) {
       }
     : null
   // The risk tier verifiers recorded at this head, for display only: no bucket or rank reads it.
-  // A verifier may raise the tier but never lower it, so any `daniel` wins.
-  const tier = ['daniel', 'low'].find((t) => atHead.some((v) => v.tier === t)) ?? null
+  // A verifier may raise the tier but never lower it, so any `high` wins.
+  const tier = ['high', 'low'].find((t) => atHead.some((v) => v.tier === t)) ?? null
   const staleVerdict = !verdictAtHead && prVerdicts.length > 0
 
   const botReviewsAtHead = [

@@ -47,9 +47,9 @@ A failed answer is a **high**, blocking finding on the whole PR. Report it witho
 A repository opts in by writing its own tier rules in its agent instructions. Without them, leave tiers out. The rules sort each change into one of two tiers:
 
 - `low`: the change fits what the repository's rules call low risk.
-- `daniel`: everything else, and anything unclear.
+- `high`: everything else, and anything unclear.
 
-A verifier checks the tier against those rules. It may raise `low` to `daniel`, never lower it. It records the tier in its marker (see "Verifier evidence comments"). A marker counts only for its own head, so every later verify or delta check records the tier again, keeping it at `daniel` once raised.
+A verifier checks the tier against those rules. It may raise `low` to `high`, never lower it. It records the tier in its marker (see "Verifier evidence comments"). A marker counts only for its own head, so every later verify or delta check records the tier again, keeping it at `high` once raised.
 
 **Tiers are only recorded for now.** Every PR still needs Daniel's approval, whatever its tier, until a repository's own rules say otherwise.
 
@@ -185,7 +185,7 @@ Give each inline comment `path`, `line` and `side: RIGHT` (`side: LEFT` for a de
 
   Then trim the captured text and split it on spaces into pairs matching `^([a-z_]+)=(\S+)$`. Checking the pairs in code rather than with a repeated group keeps the match linear.
 
-  In a repository with risk tiers, add `tier=<low|daniel>` as the last pair, after `waiting_on`. It is optional: a marker without it stays valid, and a parser treats a value it doesn't know as no tier.
+  In a repository with risk tiers, add `tier=<low|high>` as the last pair, after `waiting_on`. It is optional: a marker without it stays valid, and a parser treats a value it doesn't know as no tier.
 
 - Lines 3 to 5 are the counts, one per line, for people. The first counts unresolved blocking findings, new or outstanding from an earlier verify.
 - After a blank line, so it stands apart from the counts, **Action items to merge** lists every gate still open at this head, whoever owns it, one list item per gate:

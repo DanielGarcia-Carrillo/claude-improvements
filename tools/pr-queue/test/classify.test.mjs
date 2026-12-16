@@ -275,13 +275,13 @@ test('a risk tier is reported at head and never moves a PR', () => {
   })
   const tierOf = (...comments) => classifyPr(pr({ comments }), ctx()).review.tier
   assert.equal(tierOf(at(' tier=low')), 'low')
-  assert.equal(tierOf(at(' tier=daniel')), 'daniel')
+  assert.equal(tierOf(at(' tier=high')), 'high')
   assert.equal(tierOf(at('')), null)
   assert.equal(tierOf(at(' tier=medium')), null)
   assert.equal(tierOf(verify(HEAD, 'CLEAN')), null)
   // A raised tier stays raised, whichever verdict is newer; a tier at another commit doesn't count.
-  assert.equal(tierOf(at(' tier=daniel'), at(' tier=low')), 'daniel')
-  assert.equal(tierOf(at(' tier=low'), at(' tier=daniel')), 'daniel')
+  assert.equal(tierOf(at(' tier=high'), at(' tier=low')), 'high')
+  assert.equal(tierOf(at(' tier=low'), at(' tier=high')), 'high')
   assert.equal(tierOf(at(' tier=low', { head: 'f'.repeat(40) })), null)
 
   // Everything but the tier is the same with, without and with an unknown one, including an approved
@@ -298,7 +298,7 @@ test('a risk tier is reported at head and never moves a PR', () => {
       return { ...rest, review: { ...review, tier: null } }
     }
     assert.equal(placed('').bucket, bucket)
-    for (const tier of [' tier=low', ' tier=daniel', ' tier=medium']) assert.deepEqual(placed(tier), placed(''), tier)
+    for (const tier of [' tier=low', ' tier=high', ' tier=medium']) assert.deepEqual(placed(tier), placed(''), tier)
   }
 })
 

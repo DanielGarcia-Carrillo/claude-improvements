@@ -63,7 +63,7 @@ const GATES = new Set([
   'none',
 ])
 const COUNT = /^\d{1,6}$/
-const TIERS = new Set(['low', 'daniel'])
+const TIERS = new Set(['low', 'high'])
 
 function parseVerifyMarker(text, end, v) {
   const m = MARKER.exec(String(text).slice(end, end + 1024))
