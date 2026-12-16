@@ -144,6 +144,7 @@ test('verdicts: a verify:v1 marker on the next line adds head, counts and gates'
       scope: 'delta',
       reviewer: 'codex',
       waitingOn: ['findings', 'ci'],
+      tier: null,
     },
   ])
 })
@@ -181,6 +182,15 @@ test('verdicts: a malformed or mismatched marker is ignored and the verdict pars
   for (const m of cases) assert.deepEqual(parseVerdicts(`**Verify a1b2c3d4: FINDINGS** · v\n${m}`), [plain], m)
   // The marker must be on the very next line.
   assert.deepEqual(parseVerdicts(`**Verify a1b2c3d4: FINDINGS** · v\n\n${marker()}`), [plain])
+})
+
+test('verdicts: tier is an optional last pair, and an unknown value drops only the tier', () => {
+  const read = (over) => parseVerdicts(`**Verify a1b2c3d4: FINDINGS** · v\n${marker(over)}`)[0]
+  const without = read('')
+  assert.equal(without.tier, null)
+  assert.deepEqual(read(' tier=low'), { ...without, tier: 'low' })
+  assert.deepEqual(read(' tier=daniel'), { ...without, tier: 'daniel' })
+  for (const bad of ['medium', 'LOW', 'low,daniel']) assert.deepEqual(read(` tier=${bad}`), without, bad)
 })
 
 test('verdicts: a marker missing optional keys leaves them null', () => {
