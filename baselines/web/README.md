@@ -144,11 +144,6 @@ the same file.
   Lost Pixel is archived). Playwright component testing is now stable and
   could replace Storybook for tests, but not as a catalogue. Pixel diffs move
   to the in-house visual regression tool once it is ready.
-- **`react-docgen`** is only there for Storybook 11's props tables. Storybook
-  reads React props with the TypeScript API, which TypeScript 7.0 lacks, so
-  until `typescript` resolves to 7.1 or newer it falls back to
-  `react-docgen` (Storybook's `typescript-7-react-docgen` automigration
-  adds it). Remove it then.
 - **Storybook's agent skills** ship with the template, as `storybook upgrade`
   installs them: `component-docs`, `write-stories`, `test-stories`,
   `ui-review`, `storybook-setup` and `storybook-upgrade` under
