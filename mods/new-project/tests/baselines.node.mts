@@ -129,10 +129,7 @@ test('the web template scaffolds with no placeholder left', () => {
   assert.match(read(repo, 'src/routes/index.tsx'), /<h1>Dan's Trips &amp; Tours<\/h1>/)
   assert.match(read(repo, 'tests/e2e/app.spec.ts'), /toHaveText\("Dan's Trips & Tours"\)/)
   // Storybook's skills section ends CLAUDE.md with its markers intact, so upgrades find it.
-  assert.match(
-    read(repo, 'CLAUDE.md'),
-    /\n\n<!-- BEGIN:storybook-skills -->\n[\s\S]*\n## Storybook\n[\s\S]*<!-- END:storybook-skills -->\n$/,
-  )
+  assert.match(read(repo, 'CLAUDE.md'), /\n\n<!-- BEGIN:storybook-skills -->\n[\s\S]*\n## Storybook\n[\s\S]*<!-- END:storybook-skills -->\n$/)
   assert.ok(existsSync(join(repo, '.claude/skills/write-stories/SKILL.md')))
   assert.ok(existsSync(join(repo, '.agents/skills/write-stories/SKILL.md')))
   // Modern Web Guidance reaches both agents, with its telemetry off.
