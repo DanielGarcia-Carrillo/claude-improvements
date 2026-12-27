@@ -164,10 +164,12 @@ the same file.
   - **Telemetry is off** in `.mwgrc`; by default the tool sends Google each
     search query and the guides read.
   - **What updates itself:** the skill runs the newest release from npm, so the
-    guides stay current and are not pinned. Only `SKILL.md` is committed;
-    `npx skills update` refreshes it and `skills-lock.json` records the commit.
-  - **In an existing project,** copy `.mwgrc`, both skill folders, the lock
-    entry, the `.gitignore` and `.oxfmtrc.json` lines and the bullet in
+    guides stay current and are not pinned. Only `SKILL.md` is committed,
+    once: `.claude/skills/modern-web-guidance` links to the copy under
+    `.agents/skills/`. `npx skills update` refreshes it and `skills-lock.json`
+    records the commit.
+  - **In an existing project,** copy `.mwgrc`, the skill folder and its link,
+    the lock entry, the `.gitignore` and `.oxfmtrc.json` lines and the bullet in
     `CLAUDE.stack.md`, then set the year from that project's own browsers.
 - **MSW 3** (2026-09) is worth adopting once there is a real request layer
   (several endpoints, loading and error states worth showing in stories):

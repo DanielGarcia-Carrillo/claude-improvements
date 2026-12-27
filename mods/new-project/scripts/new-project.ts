@@ -266,7 +266,9 @@ function scaffold(options: { answers: string; target: string; baselines: string 
   // A stack's CLAUDE.append.md goes on the end as written, comments and all:
   // a section a tool owns between its own markers and rewrites on upgrade
   // (Storybook's skills block), which the splice would strip.
-  const append = existsSync(join(baselines, `${stack}/CLAUDE.append.md`)) ? read(`${stack}/CLAUDE.append.md`).trim() : ''
+  const append = existsSync(join(baselines, `${stack}/CLAUDE.append.md`))
+    ? read(`${stack}/CLAUDE.append.md`).trim()
+    : ''
   const agentFile = composeAgentFile(read('general/CLAUDE.template.md'), read(`${stack}/CLAUDE.stack.md`), answers)
   const generated: TemplateFile[] = [
     {
@@ -283,12 +285,13 @@ function scaffold(options: { answers: string; target: string; baselines: string 
   if (overwritten.length > 0)
     throw new Error(`The baseline already ships ${overwritten.join(', ')}; scaffold would overwrite it.`)
   // A linked folder would carry every write beneath it to wherever it points.
-  const links = files.filter((file) => file.link !== undefined).map((file) => file.path)
-  const through = [...files, ...generated].filter((file) => links.some((link) => file.path.startsWith(`${link}/`)))
+  const written = [...files, ...generated].map((file) => file.path)
+  const links = files
+    .filter((file) => file.link !== undefined && written.some((path) => path.startsWith(`${file.path}/`)))
+    .map((file) => file.path)
+  const through = written.filter((path) => links.some((link) => path.startsWith(`${link}/`)))
   if (through.length > 0)
-    throw new Error(
-      `The baseline links ${links.join(', ')}; scaffold would write ${through.map((f) => f.path).join(', ')} through it.`,
-    )
+    throw new Error(`The baseline links ${links.join(', ')}; scaffold would write ${through.join(', ')} through it.`)
   const leftovers = leftoverPlaceholders([...files, ...generated])
   if (leftovers.length > 0) throw new Error(leftovers.join('\n'))
 
