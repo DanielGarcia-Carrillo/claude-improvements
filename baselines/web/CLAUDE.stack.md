@@ -57,6 +57,12 @@ handoff; the pre-commit is a fast file check.
   the Popover API cover most widgets with no JavaScript. Add a headless
   library only for a widget the platform lacks (combobox, menu with
   typeahead, date picker), per widget, and record it in an ADR.
+- **Look up the platform before writing web code.** Before adding or changing
+  HTML, CSS or browser JavaScript, use the `modern-web-guidance` skill, which
+  finds the current pattern in Chrome's guides. `.mwgrc` sets the Baseline year
+  they may assume: a feature that old needs no fallback, and a newer one gets
+  the fallback its guide gives. Where a guide and this file disagree (StyleX,
+  tokens, APCA, dependencies), this file wins.
 - **Accessible by construction.** Every page passes the axe fixture in
   `tests/e2e/fixtures.ts` and every story the same rules; both read
   `tests/axe.ts`. If axe flags something, fix it; don't disable a rule

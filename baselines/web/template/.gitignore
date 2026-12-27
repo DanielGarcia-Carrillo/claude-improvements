@@ -15,6 +15,10 @@ blob-report/
 # Claude Code worktrees, each a checkout of its own
 .claude/worktrees/
 
+# Modern Web Guidance reads its guides from npm; `skills update` also writes
+# 2.7 MB of them beside each SKILL.md
+**/skills/modern-web-guidance/guides/
+
 # TanStack Router plugin scratch space
 .tanstack/
 
