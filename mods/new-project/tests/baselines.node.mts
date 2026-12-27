@@ -131,6 +131,10 @@ test('the web template scaffolds with no placeholder left', () => {
   assert.match(read(repo, 'CLAUDE.md'), /\n\n<!-- BEGIN:storybook-skills -->\n[\s\S]*\n## Storybook\n[\s\S]*<!-- END:storybook-skills -->\n$/)
   assert.ok(existsSync(join(repo, '.claude/skills/write-stories/SKILL.md')))
   assert.ok(existsSync(join(repo, '.agents/skills/write-stories/SKILL.md')))
+  // Modern Web Guidance reaches both agents, with its telemetry off.
+  assert.ok(existsSync(join(repo, '.claude/skills/modern-web-guidance/SKILL.md')))
+  assert.ok(existsSync(join(repo, '.agents/skills/modern-web-guidance/SKILL.md')))
+  assert.deepEqual(JSON.parse(read(repo, '.mwgrc')), { baseline: '2024', telemetry: false })
 })
 
 test('spelling ignores the full Git revision in a generated ADR and checks neighboring prose', () => {

@@ -153,6 +153,22 @@ the same file.
   the project's own `npx storybook skills <name>`, so it follows the
   installed version. Later upgrades rewrite the section between the
   markers, so edit outside them.
+- **Modern Web Guidance** ships with the template the same way: Google
+  Chrome's `modern-web-guidance` skill, for Claude Code and Codex, which
+  searches its guides for the current HTML, CSS or JavaScript pattern before
+  an agent writes one. Checked at 1.0.5 on 2026-12-27.
+  - **Baseline target:** `.mwgrc` says 2024, the newest year the template's
+    `browserslist` covers (its floor is Safari 18.0). Only small features such
+    as `scrollbar-width` came later, in Safari 18.2. As browsers move on, the
+    year is out of date only in the safe direction: raise it when the floor does.
+  - **Telemetry is off** in `.mwgrc`; by default the tool sends Google each
+    search query and the guides read.
+  - **What updates itself:** the skill runs the newest release from npm, so the
+    guides stay current and are not pinned. Only `SKILL.md` is committed;
+    `npx skills update` refreshes it and `skills-lock.json` records the commit.
+  - **In an existing project,** copy `.mwgrc`, both skill folders, the lock
+    entry, the `.gitignore` and `.oxfmtrc.json` lines and the bullet in
+    `CLAUDE.stack.md`, then set the year from that project's own browsers.
 - **MSW 3** (2026-09) is worth adopting once there is a real request layer
   (several endpoints, loading and error states worth showing in stories):
   one set of handlers serves dev, Vitest, Playwright (`@msw/playwright`) and
